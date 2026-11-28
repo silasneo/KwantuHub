@@ -16,6 +16,7 @@ import { getPublicMediaUrl } from "./storage";
 import {
   canonicalPagePath,
   PRIVATE_PAGES,
+  isPrivatePage,
   PUBLIC_PAGES,
   SEO_DESCRIPTION,
   SEO_TITLE,
@@ -89,7 +90,7 @@ export async function resolvePageMetadata(
     path: canonical,
   };
   if (canonical !== path) return { ...base, status: 308, redirect: canonical };
-  if (PRIVATE_PAGES.includes(path)) return { ...base, noindex: true };
+  if (isPrivatePage(path)) return { ...base, noindex: true };
   if (PUBLIC_PAGES[path]) return { ...base, noindex: preview };
   const match = /^\/(listings|vendors)\/([a-zA-Z0-9_-]+)$/.exec(path);
   if (!match)

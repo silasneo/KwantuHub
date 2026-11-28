@@ -22,6 +22,10 @@ export const PRIVATE_PAGES = [
   "/reset-password",
 ];
 
+export function isPrivatePage(path: string) {
+  return PRIVATE_PAGES.includes(path) || /^\/vendor\/listings\/(new|\d+\/edit)$/.test(path);
+}
+
 export function canonicalPagePath(path: string) {
   if (path === "/story") return "/about";
   return path.replace(

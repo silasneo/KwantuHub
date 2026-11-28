@@ -14,6 +14,16 @@ Changes go through a pull request; merge only when CI is green.
 
 Each category has an optional `imageUrl` cover, shown on the Home "Shop by category" cards (brand gradient fallback). Defaults ship in `client/public/images/categories/<slug>.webp` and are assigned by migration `0033` only where no image is set. Admins can upload, replace or remove a cover in **Admin → Categories**; only bundled defaults or uploaded site-content images are accepted. Image sources (CC0, Wikimedia Commons) are listed in [docs/category-image-credits.md](docs/category-image-credits.md).
 
+## Vendor listings
+
+Vendors manage listings from a card grid in **Vendor portal → Listings**. **Add new listing** and each card's **Edit** link open a dedicated editor at `/vendor/listings/new` or `/vendor/listings/:id/edit`. The editor has these parts:
+
+- **Photos:** up to 5 images, 5 MB each; the first photo is the cover.
+- **Pricing:** structured price in a currency of an enabled country. Amounts accept numbers only. The price can be fixed, starting from, a range, per unit, or on inquiry.
+- **Location:** Country / State / City picker that defaults to the vendor's profile location.
+
+Prices are stored as formatted text such as `USD 1,500.00` or `CAD 50.00-100.00`. USD and CAD fixed prices and ranges remain usable by marketplace price filters. Location data is self-hosted; see [docs/location-data-credits.md](docs/location-data-credits.md).
+
 ## Local Docker deployment
 
 Requirements: Docker Desktop with Compose and the exported assets in `docs/s3-assets-export/`.

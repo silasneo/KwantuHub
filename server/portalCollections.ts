@@ -104,6 +104,18 @@ export async function portalReviews(
   return { items, pagination: pagination(Number(count.total), input) };
 }
 
+export async function vendorListing(vendorId: number | undefined, id: number) {
+  if (vendorId === undefined) throw new TRPCError({ code: "NOT_FOUND", message: "Listing not found." });
+  const db = await database();
+  const [row] = await db
+    .select()
+    .from(listings)
+    .where(and(eq(listings.id, id), eq(listings.vendorId, vendorId)));
+  if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Listing not found." });
+  const media = await getListingMediaBatch(db, [row.id]);
+  return { ...row, media: media.get(row.id) ?? [] };
+}
+
 export async function vendorListings(
   vendorId: number | undefined,
   input: PageInput

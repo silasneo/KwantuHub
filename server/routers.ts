@@ -70,7 +70,8 @@ import { authSessions } from "../drizzle/schema";
 import { accountOnboarding, accountResetTokens } from "../drizzle/schema";
 import { accountProcedures, queuePasswordReset, removeOwnedAvatar, vendorReady } from "./accountFlows";
 import { isSafeAvatar, TERMS_VERSION } from "./accountPolicy";
-import { adminPhoneCountryProcedures } from "./phoneCountries";
+import { adminPhoneCountryProcedures, countryNameMap, enabledCountryCodes, shipCountryProcedures } from "./phoneCountries";
+import { countryFromLocation, normalizeShipTo, resolveListingShipping, SHIPPING_SCOPES, ShippingError } from "../shared/shipping";
 import { registrationProcedures } from "./registration";
 import { adminEmailPolicyProcedures } from "./emailPolicy";
 import { isInquiryOpen } from "./inquiryWorkflow";
@@ -110,7 +111,7 @@ import {
 } from "./listingQuality";
 import { matchesSavedSearch } from "./savedSearchMatcher";
 import { pageInput, pagination } from "../shared/pagination";
-import { buyerWishlist, buyerSavedSearches, portalReviews, portalVendorId, vendorListing, vendorListings, buyerInquiries, vendorInquiries, conversationMessages } from "./portalCollections";
+import { buyerWishlist, buyerSavedSearches, buyerTabSummary, portalReviews, portalVendorId, vendorListing, vendorListings, vendorTabSummary, buyerInquiries, vendorInquiries, conversationMessages } from "./portalCollections";
 import { getVendorTrustSignalsBatch, getVendorVerificationBadgesBatch } from "./vendorTrust";
 import { enqueueListingPublication } from "./savedSearchService";
 import { selectVerificationAdapter } from "./vendorVerificationAdapters";
@@ -134,6 +135,7 @@ import {
 
 const INQUIRY_CREATE_WINDOW_MS = 10 * 60_000;
 const INQUIRY_CREATE_LIMIT = 8;
+const shipToSchema = z.string().trim().max(4).optional().transform(normalizeShipTo);
 const priceBoundSchema = z.number().nonnegative().max(9_999_999_999.99).multipleOf(0.01);
 
 async function requireTurnstile(
@@ -481,6 +483,7 @@ export const appRouter = router({
   }),
 
   marketplace: router({
+    ...shipCountryProcedures,
     megaMenu: publicProcedure.query(async () => {
       const flags = await getFeatureFlags();
       const enabled = flags.some(
@@ -502,6 +505,7 @@ export const appRouter = router({
           currency: z.enum(["USD", "CAD"]).default("USD"),
           remote: z.boolean().optional(),
           verified: z.boolean().optional(),
+          shipTo: shipToSchema,
           sort: z.enum(["newest", "oldest", "title", "price_low", "price_high"]).optional(),
           page: z.number().int().min(1).max(10000).default(1),
           pageSize: z.number().int().min(1).max(48).default(12),
@@ -581,13 +585,15 @@ export const appRouter = router({
           listingId: z.number().int().positive(),
           categoryId: z.number().int().positive(),
           limit: z.number().int().min(1).max(24).default(4),
+          shipTo: shipToSchema,
         })
       )
       .query(async ({ input }) => {
         return getRelatedListings(
           input.listingId,
           input.categoryId,
-          input.limit
+          input.limit,
+          input.shipTo
         );
       }),
     getStorefront: publicProcedure
@@ -609,6 +615,8 @@ export const appRouter = router({
   }),
 
   buyer: router({
+    tabSummary: protectedProcedure.query(({ ctx }) => buyerTabSummary(ctx.user.id)),
+
     wishlist: protectedProcedure.input(pageInput.optional()).query(({ ctx, input }) =>
       buyerWishlist(ctx.user.id, input ?? pageInput.parse({}))),
 
@@ -1071,6 +1079,10 @@ export const appRouter = router({
       return vendorListings(await portalVendorId(ctx.user.id), input ?? pageInput.parse({}));
     }),
 
+    tabSummary: protectedProcedure
+      .input(z.object({ reviewsSeenAt: z.coerce.date().optional() }).optional())
+      .query(async ({ ctx, input }) => vendorTabSummary(ctx.user.id, await portalVendorId(ctx.user.id), input?.reviewsSeenAt)),
+
     listing: protectedProcedure.input(z.object({ id: z.number().int().positive() })).query(async ({ ctx, input }) => {
       return vendorListing(await portalVendorId(ctx.user.id), input.id);
     }),
@@ -1121,6 +1133,8 @@ export const appRouter = router({
           priceIndication: z.string().trim().max(120).optional(),
           location: z.string().trim().max(160).optional(),
           remoteAvailable: z.boolean().default(false),
+          shippingScope: z.enum(SHIPPING_SCOPES).optional(),
+          shipsTo: z.array(z.string().regex(/^[A-Z]{2}$/)).max(60).optional(),
           status: z
             .enum(["draft", "published", "hidden", "archived"])
             .default("draft"),
@@ -1153,6 +1167,20 @@ export const appRouter = router({
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/(^-|-$)/g, "");
+        const shippingRequested = input.shippingScope !== undefined || input.shipsTo !== undefined;
+        const enabledCountries = shippingRequested ? await enabledCountryCodes() : [];
+        const resolveShipping = (scope: (typeof SHIPPING_SCOPES)[number]) => {
+          try {
+            return resolveListingShipping({ shippingScope: scope, shipsTo: input.shipsTo, location: input.location, enabledCountries, countryNames: countryNameMap() });
+          } catch (error) {
+            if (error instanceof ShippingError) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+            throw error;
+          }
+        };
+        // Older clients omit shipping: keep an existing listing's choice, or default new ones to their home country.
+        const shipping = shippingRequested ? resolveShipping(input.shippingScope ?? "domestic")
+          : input.id ? undefined
+          : countryFromLocation(input.location, countryNameMap()) ? resolveShipping("domestic") : { shippingScope: "worldwide" as const, shipsTo: null };
 
         const result = await db.transaction(async tx => {
           const lockedProfile = await lockVendor(tx, ctx.user.id);
@@ -1165,11 +1193,12 @@ export const appRouter = router({
           const oldMedia = owned ? await tx.select().from(listingMedia).where(eq(listingMedia.listingId, owned.id)) : [];
           const validated = input.media === undefined ? undefined : await Promise.all(input.media.map(url => validateMedia(url, profile.id, oldMedia.map(item => item.url))));
           if (owned) {
-          const { id: _id, media: _media, turnstileToken: _turnstileToken, ...listingFields } = input;
+          const { id: _id, media: _media, turnstileToken: _turnstileToken, shippingScope: _scope, shipsTo: _shipsTo, ...listingFields } = input;
           const [updated] = await tx
             .update(listings)
             .set({
               ...listingFields,
+              ...shipping,
               storefrontId: profile.storefront?.id || null,
               publishedAt: input.status === "published" && owned.status !== "published" ? new Date() : owned.publishedAt,
             })
@@ -1200,6 +1229,7 @@ export const appRouter = router({
             priceIndication: input.priceIndication,
             location: input.location,
             remoteAvailable: input.remoteAvailable,
+            ...shipping,
             status: input.status,
             publishedAt: input.status === "published" ? new Date() : null,
           });

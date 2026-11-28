@@ -12,6 +12,7 @@ import { useDashboardTab } from "@/hooks/useDashboardTab";
 import { PortalRequestStatus } from "@/components/PortalRequestStatus";
 import { CollectionPager } from "@/components/CollectionPager";
 import { ConversationMessages } from "@/components/ConversationMessages";
+import { PortalTabs } from "@/components/PortalTabs";
 
 function formatRelativeTime(value: Date | string | null) {
   if (!value) return "No messages yet";
@@ -27,6 +28,7 @@ export default function BuyerAccount() {
   const { user, isAuthenticated } = useAuth();
   const { activeTab, setActiveTab, inquiryId } = useDashboardTab(["wishlist", "inquiries", "history", "reviews", "notifications", "settings"] as const, "inquiries");
   const { data: notificationCount } = trpc.notifications.unreadCount.useQuery(undefined, { enabled: isAuthenticated, refetchInterval: 30_000 });
+  const { data: tabSummary } = trpc.buyer.tabSummary.useQuery(undefined, { enabled: isAuthenticated, refetchInterval: 30_000 });
   const [emailInquiries, setEmailInquiries] = useState(true);
   const [emailReplies, setEmailReplies] = useState(true);
   const [productUpdates, setProductUpdates] = useState(false);
@@ -59,13 +61,13 @@ export default function BuyerAccount() {
 
   const utils = trpc.useUtils();
   const toggleWishlist = trpc.buyer.toggleWishlist.useMutation({
-    onSuccess: () => utils.buyer.wishlist.invalidate(),
+    onSuccess: () => { utils.buyer.wishlist.invalidate(); utils.buyer.tabSummary.invalidate(); },
   });
   const removeView = trpc.buyer.removeViewHistory.useMutation({
-    onSuccess: () => utils.buyer.viewHistory.invalidate(),
+    onSuccess: () => { utils.buyer.viewHistory.invalidate(); utils.buyer.tabSummary.invalidate(); },
   });
   const clearViews = trpc.buyer.clearViewHistory.useMutation({
-    onSuccess: () => utils.buyer.viewHistory.invalidate(),
+    onSuccess: () => { utils.buyer.viewHistory.invalidate(); utils.buyer.tabSummary.invalidate(); },
   });
   const replyInquiry = trpc.buyer.replyInquiry.useMutation({
     onSuccess: (_, vars) => {
@@ -75,7 +77,7 @@ export default function BuyerAccount() {
     },
   });
   const markInquiryRead = trpc.buyer.markInquiryRead.useMutation({
-    onSuccess: () => { utils.buyer.inquiries.invalidate(); utils.buyer.messages.invalidate(); },
+    onSuccess: () => { utils.buyer.inquiries.invalidate(); utils.buyer.tabSummary.invalidate(); utils.buyer.messages.invalidate(); },
   });
   const closeInquiry = trpc.buyer.closeInquiry.useMutation({
     onSuccess: () => utils.buyer.inquiries.invalidate(),
@@ -143,73 +145,19 @@ export default function BuyerAccount() {
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-[#d9d0c4] mb-8 gap-8 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <button
-            onClick={() => setActiveTab("inquiries")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "inquiries"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c] hover:text-[#0a0a0a]"
-            }`}
-          >
-            Conversations ({inquiryData?.pagination.total ?? "..."})
-            {(inquiries?.reduce((total, inquiry) => total + inquiry.unreadCount, 0) || 0) > 0 && (
-              <span className="ml-2 rounded-full bg-[#d71466] px-2 py-0.5 text-[10px] text-white">
-                {inquiries?.reduce((total, inquiry) => total + inquiry.unreadCount, 0)} unread on this page
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => setActiveTab("wishlist")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "wishlist"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c] hover:text-[#0a0a0a]"
-            }`}
-          >
-            Saved Items ({wishlistData?.pagination.total ?? "..."})
-          </button>
-          <button
-            onClick={() => setActiveTab("history")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "history"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c] hover:text-[#0a0a0a]"
-            }`}
-          >
-            Recently Viewed ({historyData?.pagination.total ?? "..."})
-          </button>
-          <button
-            onClick={() => setActiveTab("reviews")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "reviews"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c] hover:text-[#0a0a0a]"
-            }`}
-          >
-            My Reviews ({reviewData?.pagination.total ?? "..."})
-          </button>
-          <button
-            onClick={() => setActiveTab("notifications")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "notifications"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c] hover:text-[#0a0a0a]"
-            }`}
-          >
-            Notifications ({notificationCount?.unreadCount ?? "..."})
-          </button>
-          <button
-            onClick={() => setActiveTab("settings")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "settings"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c] hover:text-[#0a0a0a]"
-            }`}
-          >
-            Settings
-          </button>
-        </div>
+        <PortalTabs
+          label="Buyer portal sections"
+          active={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { id: "inquiries", label: "Conversations", count: tabSummary?.inquiries, unread: tabSummary?.unreadConversations, unreadLabel: "conversations with unread messages" },
+            { id: "wishlist", label: "Saved Items", count: tabSummary?.wishlist },
+            { id: "history", label: "Recently Viewed", count: tabSummary?.history },
+            { id: "reviews", label: "My Reviews", count: tabSummary?.reviews },
+            { id: "notifications", label: "Notifications", unread: notificationCount?.unreadCount, unreadLabel: "unread notifications" },
+            { id: "settings", label: "Settings" },
+          ]}
+        />
 
         {/* Inquiries */}
         <PortalRequestStatus queries={[{ error: wishlistError }, { error: inquiriesError }, { error: historyError }, { error: reviewsError }]}

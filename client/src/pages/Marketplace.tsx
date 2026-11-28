@@ -6,6 +6,9 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { SiteHeader, SiteFooter } from "@/components/SiteChrome";
 import { validateDiscoveryBounds, type DiscoveryCurrency } from "@shared/discoveryFilters";
 import { marketplaceFilterUrl } from "@shared/discoveryNavigation";
+import { SHIP_TO_WORLDWIDE } from "@shared/shipping";
+import { shipToLabel, useShipTo } from "@/lib/shipTo";
+import { ShipToIcon } from "@/components/ShipToSelector";
 
 export default function MarketplacePage() {
   const [, navigate] = useLocation();
@@ -42,6 +45,7 @@ export default function MarketplacePage() {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   const { data: categories, error: categoryError } = trpc.categories.list.useQuery();
+  const { shipTo, countries: shipCountries, setShipTo, ready: shipToReady } = useShipTo();
   let filterError = "";
   try {
     validateDiscoveryBounds({ minPrice: minPrice ? Number(minPrice) : undefined, maxPrice: maxPrice ? Number(maxPrice) : undefined });
@@ -64,11 +68,12 @@ export default function MarketplacePage() {
     maxPrice: maxPrice ? Number(maxPrice) : undefined,
     remote: remoteOnly || undefined,
     verified: verifiedOnly || undefined,
+    shipTo,
     currency: currency as DiscoveryCurrency,
     sort: sort as "newest" | "oldest" | "title" | "price_low" | "price_high",
     page,
     pageSize: 12,
-  }, { enabled: !filterError });
+  }, { enabled: !filterError && shipToReady });
 
   const toggleWishlist = trpc.buyer.toggleWishlist.useMutation({
     onSuccess: () => {
@@ -321,6 +326,16 @@ export default function MarketplacePage() {
                 </div>
               </div>
             </div>
+
+            {shipTo && shipTo !== SHIP_TO_WORLDWIDE && (
+              <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-[#68635c]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9d0c4] bg-white px-3 py-1">
+                  <ShipToIcon value={shipTo} />
+                  Showing listings that ship to <span className="font-semibold text-[#0a0a0a]">{shipToLabel(shipTo, shipCountries)}</span>
+                </span>
+                <button type="button" onClick={() => setShipTo(SHIP_TO_WORLDWIDE)} className="font-semibold text-[#d71466] underline-offset-2 hover:underline">Show worldwide</button>
+              </div>
+            )}
 
             {/* Active Pills */}
             {(category ||

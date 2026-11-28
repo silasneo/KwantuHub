@@ -12,6 +12,7 @@ import { VendorVerificationCenter } from "@/components/VendorVerificationCenter"
 import { VendorImageUpload } from "@/components/VendorImageUpload";
 import { useDashboardTab } from "@/hooks/useDashboardTab";
 import { PortalRequestStatus } from "@/components/PortalRequestStatus";
+import { PortalTabs } from "@/components/PortalTabs";
 import { CollectionPager } from "@/components/CollectionPager";
 import { ConversationMessages } from "@/components/ConversationMessages";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -38,6 +39,21 @@ type ContactField = {
   setValue: (value: string) => void;
   placeholder: string;
 };
+
+const REVIEWS_SEEN_KEY = "kwantuhub.vendor.reviewsSeenAt";
+
+function readReviewsSeenAt() {
+  try {
+    const stored = localStorage.getItem(REVIEWS_SEEN_KEY);
+    if (stored) return stored;
+    localStorage.setItem(REVIEWS_SEEN_KEY, new Date().toISOString());
+  } catch { /* storage unavailable */ }
+  return null;
+}
+
+function markReviewsSeen() {
+  try { localStorage.setItem(REVIEWS_SEEN_KEY, new Date().toISOString()); } catch { /* storage unavailable */ }
+}
 
 export default function VendorPortal() {
   const { user, isAuthenticated } = useAuth();
@@ -96,6 +112,13 @@ export default function VendorPortal() {
     enabled: isAuthenticated && activeTab === "inquiries",
   });
   const { data: categories } = trpc.categories.list.useQuery();
+  const [reviewsSeenAt] = useState(() => readReviewsSeenAt());
+  const { data: tabSummary } = trpc.vendor.tabSummary.useQuery({ reviewsSeenAt: reviewsSeenAt ?? undefined }, {
+    enabled: isAuthenticated, refetchInterval: 30_000,
+  });
+  useEffect(() => {
+    if (activeTab === "reviews") markReviewsSeen();
+  }, [activeTab]);
   const listings = listingData?.items;
   const inquiries = inquiryData?.items;
   const reviews = reviewData?.items;
@@ -120,18 +143,19 @@ export default function VendorPortal() {
   }, [profile]);
 
   const archiveListingMutation = trpc.vendor.archiveListing.useMutation({
-    onSuccess: () => { setArchiveTarget(null); utils.vendor.listings.invalidate(); },
+    onSuccess: () => { setArchiveTarget(null); utils.vendor.listings.invalidate(); utils.vendor.tabSummary.invalidate(); },
   });
 
   const replyMutation = trpc.vendor.replyInquiry.useMutation({
     onSuccess: (_, vars) => {
       setReplyText(prev => ({ ...prev, [vars.inquiryId]: "" }));
       utils.vendor.inquiries.invalidate();
+      utils.vendor.tabSummary.invalidate();
       utils.buyer.messages.invalidate();
     },
   });
   const markInquiryRead = trpc.vendor.markInquiryRead.useMutation({
-    onSuccess: () => { utils.vendor.inquiries.invalidate(); utils.buyer.messages.invalidate(); },
+    onSuccess: () => { utils.vendor.inquiries.invalidate(); utils.vendor.tabSummary.invalidate(); utils.buyer.messages.invalidate(); },
   });
   const closeInquiryMutation = trpc.vendor.closeInquiry.useMutation({
     onSuccess: () => utils.vendor.inquiries.invalidate(),
@@ -268,73 +292,19 @@ export default function VendorPortal() {
         )}
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-[#d9d0c4] mb-8 gap-8 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <button
-            onClick={() => setActiveTab("listings")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "listings"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c]"
-            }`}
-          >
-            Listings Catalog ({listingData?.pagination.total ?? "..."})
-          </button>
-          <button
-            onClick={() => setActiveTab("inquiries")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "inquiries"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c]"
-            }`}
-          >
-            Buyer Inquiries ({inquiryData?.pagination.total ?? "..."})
-            {(inquiries?.reduce((total, inquiry) => total + inquiry.unreadCount, 0) || 0) > 0 && (
-              <span className="ml-2 rounded-full bg-[#d71466] px-2 py-0.5 text-[10px] text-white">
-                {inquiries?.reduce((total, inquiry) => total + inquiry.unreadCount, 0)} unread on this page
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => setActiveTab("analytics")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "analytics"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c]"
-            }`}
-          >
-            Analytics
-          </button>
-          <button
-            onClick={() => setActiveTab("reviews")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "reviews"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c]"
-            }`}
-          >
-            Reviews ({reviewData?.pagination.total ?? "..."})
-          </button>
-          <button
-            onClick={() => setActiveTab("notifications")}
-            className={`shrink-0 pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "notifications"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c]"
-            }`}
-          >
-            Notifications ({notificationCount?.unreadCount ?? "..."})
-          </button>
-          <button
-            onClick={() => setActiveTab("profile")}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider cursor-pointer border-b-2 transition ${
-              activeTab === "profile"
-                ? "border-[#d71466] text-[#d71466]"
-                : "border-transparent text-[#68635c]"
-            }`}
-          >
-            Profile & Settings
-          </button>
-        </div>
+        <PortalTabs
+          label="Vendor portal sections"
+          active={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { id: "listings", label: "Listings Catalog", count: tabSummary?.listings },
+            { id: "inquiries", label: "Buyer Inquiries", count: tabSummary?.inquiries, unread: tabSummary?.unreadConversations, unreadLabel: "conversations with unread messages" },
+            { id: "analytics", label: "Analytics" },
+            { id: "reviews", label: "Reviews", count: tabSummary?.reviews, unread: activeTab === "reviews" ? 0 : tabSummary?.newReviews, unreadLabel: "new reviews" },
+            { id: "notifications", label: "Notifications", unread: notificationCount?.unreadCount, unreadLabel: "unread notifications" },
+            { id: "profile", label: "Profile & Settings" },
+          ]}
+        />
 
         <PortalRequestStatus queries={[{ error: profileError, isLoading: loadingProfile }, { error: listingsError, isLoading: loadingListings }, { error: inquiriesError, isLoading: loadingInquiries }, { error: analyticsError }, { error: reviewsError }, { error: funnelError }]}
           mutations={[archiveListingMutation, replyMutation, markInquiryRead, closeInquiryMutation, reopenInquiryMutation, archiveInquiryMutation, unarchiveInquiryMutation, updateLeadStageMutation, reportConversationMutation, saveProfileMutation, saveStoreMedia, cleanupImages]}

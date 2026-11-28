@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   categories,
@@ -26,6 +26,7 @@ import { TRPCError } from "@trpc/server";
 import { numericPriceExpressions } from "./discoverySql";
 import { validateDiscoveryBounds } from "../shared/discoveryFilters";
 import { pagination, type PageInput } from "../shared/pagination";
+import { shipToCodes } from "../shared/shipping";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -224,9 +225,21 @@ export interface SearchFilters {
   currency?: "USD" | "CAD";
   remote?: boolean;
   verified?: boolean;
+  /** Ship-to destination: ISO country code, "NA" or "WW". */
+  shipTo?: string;
   sort?: "newest" | "oldest" | "title" | "price_low" | "price_high";
   page?: number;
   pageSize?: number;
+}
+
+/** Listings visible for a Ship-to destination: worldwide, remote/virtual, or shipping to a matching country. */
+export function shipToCondition(shipTo: string | undefined): SQL | undefined {
+  const codes = shipToCodes(shipTo);
+  if (!codes) return undefined;
+  return or(
+    eq(listings.shippingScope, "worldwide"),
+    eq(listings.remoteAvailable, true),
+    ...codes.map(code => sql`FIND_IN_SET(${code}, ${listings.shipsTo}) > 0`),)!;
 }
 
 export async function searchListings(filters: SearchFilters = {}) {
@@ -264,6 +277,9 @@ export async function searchListings(filters: SearchFilters = {}) {
       or(eq(listings.remoteAvailable, true), eq(vendorProfiles.remoteAvailable, true))!
     );
   }
+
+  const shipping = shipToCondition(filters.shipTo);
+  if (shipping) conditions.push(shipping);
 
   if (filters.verified) {
     conditions.push(eq(vendorProfiles.identityStatus, "verified"), sql`${vendorProfiles.identityVerifiedAt} IS NOT NULL`);
@@ -491,7 +507,8 @@ export async function getListingReviews(listingId: number, input: PageInput = { 
 export async function getRelatedListings(
   listingId: number,
   categoryId: number,
-  limit = 4
+  limit = 4,
+  shipTo?: string
 ) {
   const db = await getDb();
   if (!db) return [];
@@ -511,6 +528,7 @@ export async function getRelatedListings(
       and(
         eq(listings.categoryId, categoryId),
         publicListingEligibility(),
+        shipToCondition(shipTo),
         sql`${listings.id} != ${listingId}`
       )
     )

@@ -239,6 +239,13 @@
       "when": 1795882222136,
       "tag": "0033_category_images",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "5",
+      "when": 1795905878808,
+      "tag": "0034_listing_shipping",
+      "breakpoints": true
     }
   ]
 }

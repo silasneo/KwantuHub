@@ -5,6 +5,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { HeaderSearch } from "./HeaderSearch";
 import { MegaMenuNav, useMarketplaceMenu } from "./MegaMenuNav";
 import { NotificationCenter } from "./NotificationCenter";
+import { ShipToSelector } from "./ShipToSelector";
 import {
   Sheet,
   SheetContent,
@@ -143,6 +144,10 @@ function MobileMenu() {
         <div className="mt-4">
           <HeaderSearch onNavigate={close} />
         </div>
+        <div className="mt-4">
+          <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-[0.13em] text-[#d71466]">Ship to</p>
+          <ShipToSelector variant="panel" />
+        </div>
         <nav className="mt-6 flex flex-col gap-3 border-t border-[#0a0a0a]/10 pt-5" aria-label="Marketplace">
           {MARKET_LINKS.map(link => (
             <Link key={link.href} href={link.href} onClick={close} className="text-xs font-extrabold uppercase tracking-[0.06em]">
@@ -198,8 +203,8 @@ export function SiteHeader() {
       <div className="bg-[#0a0a0a] text-[11px] tracking-[0.06em] text-[#f0e8dc]">
         <div className="mx-auto flex h-[35px] max-w-7xl items-center justify-between px-5 md:px-8">
           <span className="font-serif">African Diaspora Marketplace • North America</span>
-          <span className="hidden gap-5 sm:flex">
-            <span>Ship to: 🇺🇸 United States</span>
+          <span className="hidden items-center gap-5 sm:flex">
+            <ShipToSelector />
             <span>English</span>
           </span>
         </div>

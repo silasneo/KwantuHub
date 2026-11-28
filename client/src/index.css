@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* Solid surfaces for Radix dropdowns, popovers, selects and command menus. */
+@theme inline {
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+}
+
 @layer base {
   :root {
     --kohl: #0a0a0a;

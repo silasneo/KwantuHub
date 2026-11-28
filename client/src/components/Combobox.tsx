@@ -44,8 +44,8 @@ export function Combobox({ id, value, options, onChange, placeholder, searchPlac
           <ChevronsUpDown className="h-4 w-4 shrink-0 text-[#8a8378]" />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-64 p-0" align="start">
-        <Command shouldFilter={false}>
+      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-64 overflow-hidden rounded-xl border-[#d9d0c4] bg-white p-0 shadow-xl" align="start">
+        <Command shouldFilter={false} className="bg-white">
           <CommandInput placeholder={searchPlaceholder ?? placeholder} value={search} onValueChange={setSearch} />
           <CommandList>
             {!visible.length && !showCustom && <p className="py-6 text-center text-sm text-[#8a8378]">{emptyText}</p>}

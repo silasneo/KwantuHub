@@ -15,10 +15,6 @@ import {
 const MARKET_LINKS = [
   { href: "/marketplace", label: "Marketplace" },
   { href: "/vendors", label: "Vendors" },
-  { href: "/marketplace?category=african-food-groceries", label: "Foods & Groceries" },
-  { href: "/marketplace?category=education-learning", label: "Languages & Tutors" },
-  { href: "/marketplace?category=events-celebrations", label: "Weddings & Events" },
-  { href: "/marketplace?category=professional-business-services", label: "Business Services" },
 ] as const;
 
 function BrandMark() {

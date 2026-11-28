@@ -232,6 +232,13 @@
       "when": 1795694298442,
       "tag": "0032_mega_menu_default",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "5",
+      "when": 1795882222136,
+      "tag": "0033_category_images",
+      "breakpoints": true
     }
   ]
 }

@@ -119,6 +119,7 @@ export const categories = mysqlTable("categories", {
   slug: varchar("slug", { length: 128 }).notNull().unique(),
   name: varchar("name", { length: 160 }).notNull(),
   parentId: int("parentId"),
+  imageUrl: varchar("imageUrl", { length: 512 }),
   isActive: boolean("isActive").default(true).notNull(),
   sortOrder: int("sortOrder").default(0).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),

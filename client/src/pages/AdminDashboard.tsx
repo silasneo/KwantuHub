@@ -48,6 +48,8 @@ export default function AdminDashboard() {
   useEffect(() => { setDirectoryPage(1); }, [activeTab, directoryQuery, accountRole, accountStatus, vendorStatus, listingStatus]);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategorySlug, setNewCategorySlug] = useState("");
+  const [categoryImage, setCategoryImage] = useState<string | null>(null);
+  const [categoryImageError, setCategoryImageError] = useState("");
   const [selectedReportInquiryId, setSelectedReportInquiryId] = useState<number | null>(null);
   const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "open" | "reviewed" | "dismissed" | "actioned">("open");
   const [reportConversationStateFilter, setReportConversationStateFilter] = useState<"all" | "open" | "closed" | "archived">("all");
@@ -214,10 +216,15 @@ export default function AdminDashboard() {
   const saveCategoryMutation = trpc.admin.saveCategory.useMutation({
     onSuccess: () => {
       utils.admin.categories.invalidate();
+      utils.categories.list.invalidate();
       setNewCategoryName("");
       setNewCategorySlug("");
+      setCategoryImage(null);
       setEditingCategoryId(undefined);
     },
+  });
+  const uploadCategoryImage = trpc.admin.uploadHeroImage.useMutation({
+    onSuccess: result => setCategoryImage(result.url),
   });
   const removeCategory = trpc.admin.removeCategory.useMutation({
     onSuccess: () => { utils.admin.categories.invalidate(); utils.categories.list.invalidate(); utils.admin.listings.invalidate(); },
@@ -281,7 +288,7 @@ export default function AdminDashboard() {
 
         <PortalRequestStatus
           queries={[overview.error, pendingError, usersError, listingsError, reviewsError, categoriesError, analyticsError, leadError, disputesError, reportsError, messagesError, flagsError, notificationError, deliveriesError, webhooksError, suppressionsError, pauseError, verificationError].map(error => ({ error }))}
-          mutations={[exportReport, removeCategory, updateReviewStatusMutation, setEmailDeliveryPausedMutation, requeueOutboxMutation, releaseSuppressionMutation, reviewVerificationMutation, decideMutation, resetAccountMutation, escalateAccountMutation, updateListingMutation, updateDisputeMutation, updateConversationReportMutation, moderateMessageMutation, saveCategoryMutation, flagMutation, retryDeliveryMutation]}
+          mutations={[exportReport, removeCategory, updateReviewStatusMutation, setEmailDeliveryPausedMutation, requeueOutboxMutation, releaseSuppressionMutation, reviewVerificationMutation, decideMutation, resetAccountMutation, escalateAccountMutation, updateListingMutation, updateDisputeMutation, updateConversationReportMutation, moderateMessageMutation, saveCategoryMutation, uploadCategoryImage, flagMutation, retryDeliveryMutation]}
           onRetry={() => { utils.admin.invalidate(); }} />
         {(isLoading || usersLoading || listingsLoading) && <p role="status">Loading administration data…</p>}
         {activeTab === "site-content" && <HeroSlideSettings />}
@@ -1092,16 +1099,57 @@ export default function AdminDashboard() {
                       id: editingCategoryId,
                       sortOrder: categoryOrder,
                       isActive: categories?.find(category => category.id === editingCategoryId)?.isActive ?? true,
+                      imageUrl: categoryImage,
                     })
                   }
-                  disabled={!newCategoryName || !newCategorySlug}
+                  disabled={!newCategoryName || !newCategorySlug || uploadCategoryImage.isPending}
                   className="text-xs font-bold uppercase tracking-wider text-white brand-gradient rounded"
                 >
                   {editingCategoryId ? "Save category" : "Create category"}
                 </button>
               </div>
+              <div className="mt-3 flex flex-wrap items-center gap-4">
+                <div className="w-36 h-24 rounded overflow-hidden border border-[#d9d0c4] bg-[#faf6f0] flex items-center justify-center text-xs text-[#68635c]">
+                  {categoryImage ? <img src={categoryImage} alt="Category cover preview" className="w-full h-full object-cover" /> : "No cover image"}
+                </div>
+                <div className="space-y-2 text-sm">
+                  <label className="block">
+                    Cover image (JPEG, PNG or WebP, up to 5 MB)
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={uploadCategoryImage.isPending}
+                      className="block mt-1"
+                      onChange={async event => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (!file) return;
+                        setCategoryImageError("");
+                        if (file.size > 5 * 1024 * 1024) {
+                          setCategoryImageError("Image must be 5 MB or smaller.");
+                          return;
+                        }
+                        try {
+                          const base64 = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onerror = () => reject(new Error("Could not read image."));
+                            reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+                            reader.readAsDataURL(file);
+                          });
+                          uploadCategoryImage.mutate({ base64 });
+                        } catch (error) {
+                          setCategoryImageError(error instanceof Error ? error.message : "Image read failed.");
+                        }
+                      }}
+                    />
+                  </label>
+                  {uploadCategoryImage.isPending && <p role="status">Uploading image...</p>}
+                  {categoryImageError && <p role="alert" className="text-red-700">{categoryImageError}</p>}
+                  {categoryImage && <button type="button" className="underline" onClick={() => setCategoryImage(null)}>Remove cover image</button>}
+                </div>
+              </div>
               <label className="block mt-3">Order <input type="number" min={0} max={10000} value={categoryOrder} onChange={event => setCategoryOrder(Number(event.target.value))} /></label>
-              {editingCategoryId && <button onClick={() => { setEditingCategoryId(undefined); setNewCategoryName(""); setNewCategorySlug(""); }}>Cancel editing</button>}
+              {editingCategoryId && <button onClick={() => { setEditingCategoryId(undefined); setNewCategoryName(""); setNewCategorySlug(""); setCategoryImage(null); }}>Cancel editing</button>}
               <label className="block mt-3">Merge target (for referenced categories)
                 <select value={mergeTargetId} onChange={event => setMergeTargetId(event.target.value)}>
                   <option value="">No merge — delete only if unused</option>
@@ -1115,18 +1163,23 @@ export default function AdminDashboard() {
                   key={category.id}
                   className="bg-white border border-[#d9d0c4] p-4 rounded flex justify-between items-center"
                 >
+                  <div className="flex gap-3 items-start">
+                    <div className="w-20 h-14 shrink-0 rounded overflow-hidden brand-gradient">
+                      {category.imageUrl && <img src={category.imageUrl} alt="" loading="lazy" className="w-full h-full object-cover" />}
+                    </div>
                   <div>
                     <strong className="font-serif">{category.name}</strong>
                     <p className="text-xs text-[#68635c]">
                       /{category.slug} · order {category.sortOrder}
                     </p>
                     <button className="text-sm underline mr-3" onClick={() => {
-                      setEditingCategoryId(category.id); setNewCategoryName(category.name); setNewCategorySlug(category.slug); setCategoryOrder(category.sortOrder);
-                    }}>Edit name / slug / order</button>
+                      setEditingCategoryId(category.id); setNewCategoryName(category.name); setNewCategorySlug(category.slug); setCategoryOrder(category.sortOrder); setCategoryImage(category.imageUrl ?? null); setCategoryImageError("");
+                    }}>Edit name / slug / order / image</button>
                     <button className="text-sm underline text-red-700" disabled={removeCategory.isPending} onClick={() => {
                       const reason = window.prompt(mergeTargetId ? `Merge ${category.name} into the selected target and remove its old URL? Enter reason:` : `Delete unused category ${category.name}? Enter reason:`);
                       if (reason?.trim()) removeCategory.mutate({ categoryId: category.id, mergeIntoId: mergeTargetId ? Number(mergeTargetId) : undefined, reason });
                     }}>{mergeTargetId ? "Merge into target" : "Delete if unused"}</button>
+                  </div>
                   </div>
                   <button
                     type="button"

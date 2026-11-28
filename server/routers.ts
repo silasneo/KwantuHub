@@ -125,7 +125,7 @@ import { assertManualSessionReviewable, sessionChecks } from "./verificationPoli
 import { adminEvidenceRetentionProcedures } from "./evidenceRetention";
 import { recoverNotificationDelivery } from "./notificationRecovery";
 import { adminReportingProcedures, analyticsFilterSchema } from "./reporting";
-import { adminSiteContentProcedures, publicSiteContentProcedures } from "./siteContent";
+import { adminSiteContentProcedures, publicSiteContentProcedures, validateCategoryImage } from "./siteContent";
 import { adminManagementProcedures, categoryInputSchema, directorySchema, listingStatusSchema } from "./adminManagement";
 import {
   storageDelete,
@@ -1747,6 +1747,7 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { id, ...values } = input;
+        if (values.imageUrl) values.imageUrl = await validateCategoryImage(values.imageUrl);
         return db.transaction(async tx => {
           const all = await tx.select().from(categories).orderBy(categories.id).for("update");
           if (id && !all.some(row => row.id === id)) throw new TRPCError({ code: "NOT_FOUND", message: "Category not found." });

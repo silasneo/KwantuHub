@@ -36,6 +36,8 @@ export const categoryInputSchema = z.object({
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use a lowercase URL slug."),
   sortOrder: z.number().int().min(0).max(10000).default(0),
   isActive: z.boolean().default(true),
+  // undefined keeps the current cover image; null removes it.
+  imageUrl: z.string().trim().min(1).max(512).nullable().optional(),
 });
 
 async function adminDb(role: string) {

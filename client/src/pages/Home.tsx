@@ -206,9 +206,18 @@ export default function Home() {
               <Link
                 key={cat.id}
                 href={`/marketplace?category=${cat.slug}`}
-                className="group bg-white p-6 border border-[#d9d0c4] rounded shadow-xs hover:border-[#d71466] transition flex flex-col justify-between h-48"
+                className="group bg-white p-6 border border-[#d9d0c4] rounded shadow-xs hover:border-[#d71466] transition flex flex-col justify-between"
               >
-                <div className="w-full h-24 rounded brand-gradient opacity-90 group-hover:opacity-100 transition" />
+                <div className="w-full aspect-[16/9] rounded overflow-hidden brand-gradient opacity-90 group-hover:opacity-100 transition">
+                  {cat.imageUrl && (
+                    <img
+                      src={cat.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                  )}
+                </div>
                 <div className="mt-4">
                   <h3 className="font-serif font-bold text-xl text-[#0a0a0a] group-hover:text-[#d71466] transition">
                     {cat.name}

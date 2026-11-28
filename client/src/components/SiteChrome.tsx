@@ -221,9 +221,6 @@ export function SiteHeader() {
 
       <nav className="hidden border-t border-[#0a0a0a]/10 bg-white/20 md:block" aria-label="Marketplace">
         <div className="mx-auto flex min-h-[45px] max-w-7xl items-center justify-center overflow-x-auto px-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <span className="mr-5 hidden shrink-0 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#4b4843] xl:inline">
-            Market index
-          </span>
           <MegaMenuNav />
           {MARKET_LINKS.map(link => (
             <Link

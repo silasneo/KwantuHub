@@ -4,7 +4,7 @@ import {
   heroContentSchema,
   safeContentLink,
 } from "../shared/siteContent";
-import { activeHeroSlides } from "./siteContent";
+import { activeHeroSlides, validateCategoryImage } from "./siteContent";
 import type { siteHeroSlides } from "../drizzle/schema";
 
 describe("homepage content policy", () => {
@@ -58,5 +58,18 @@ describe("homepage content policy", () => {
     expect(activeHeroSlides([row], now)).toMatchObject([{ id: "10" }]);
     expect(activeHeroSlides([row], new Date(now.getTime() + 1000))).toEqual([]);
     expect(activeHeroSlides([{ ...row, isActive: false }], now)).toEqual([]);
+  });
+  it("accepts bundled category covers and rejects arbitrary image URLs", async () => {
+    await expect(
+      validateCategoryImage("/images/categories/home-living.webp")
+    ).resolves.toBe("/images/categories/home-living.webp");
+    for (const image of [
+      "https://evil.test/x.webp",
+      "/images/categories/../secret.webp",
+      "/images/categories/x.svg",
+    ])
+      await expect(validateCategoryImage(image)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
   });
 });

@@ -43,6 +43,17 @@ async function contentDb() {
 
 async function validateHeroImage(image: string) {
   if (defaultHeroSlides.some(slide => slide.image === image)) return image;
+  return validateSiteImage(image);
+}
+
+const bundledCategoryImage = /^\/images\/categories\/[a-z0-9]+(?:-[a-z0-9]+)*\.webp$/;
+
+export async function validateCategoryImage(image: string) {
+  if (bundledCategoryImage.test(image)) return image;
+  return validateSiteImage(image);
+}
+
+async function validateSiteImage(image: string) {
   const key = mediaKey(image);
   if (!key || !/^public\/site-content\/\d+\/[a-f0-9-]{36}\.webp$/.test(key)) {
     throw new TRPCError({

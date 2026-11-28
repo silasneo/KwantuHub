@@ -1099,7 +1099,10 @@ Object.assign(openapiDocument.paths as any, {
       },
       responses: {
         "200": { description: "Category saved" },
-        "400": { description: "Invalid category input" },
+        "400": {
+          description:
+            "Invalid category input or cover image (imageUrl must be a bundled /images/categories/*.webp or an uploaded site-content image; null removes it)",
+        },
         "403": { description: "Admin role required" },
       },
     },

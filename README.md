@@ -2,6 +2,18 @@
 
 KwantuHub is a React/Vite marketplace with an Express/tRPC API, Drizzle ORM, and MySQL. Public media uses stable S3 object keys; private verification evidence stays in a private prefix and is downloaded through an authenticated same-origin proxy with short-lived, user-bound links.
 
+Production: <https://kwantuhub.dreamhivellc.com>
+
+## Production deployment (AWS EC2)
+
+Every push to `main` runs `.github/workflows/ci-cd.yml`: **test** → **build** (Docker image pushed to `ghcr.io/silasneo/kwantuhub`) → **deploy** (AWS Systems Manager `send-command` to the EC2 instance). On the VM, Docker Compose runs MySQL 8.4, Garage S3, the worker and the app behind Caddy (automatic HTTPS). Migrations run via the `migrate` service on each deploy. Runtime secrets live in SSM Parameter Store, not in the repo. See [docs/deployment.md](docs/deployment.md) and [docs/PRODUCTION_RUNTIME.md](docs/PRODUCTION_RUNTIME.md).
+
+Changes go through a pull request; merge only when CI is green.
+
+## Category cover images
+
+Each category has an optional `imageUrl` cover, shown on the Home "Shop by category" cards (brand gradient fallback). Defaults ship in `client/public/images/categories/<slug>.webp` and are assigned by migration `0033` only where no image is set. Admins can upload, replace or remove a cover in **Admin → Categories**; only bundled defaults or uploaded site-content images are accepted. Image sources (CC0, Wikimedia Commons) are listed in [docs/category-image-credits.md](docs/category-image-credits.md).
+
 ## Local Docker deployment
 
 Requirements: Docker Desktop with Compose and the exported assets in `docs/s3-assets-export/`.

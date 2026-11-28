@@ -110,7 +110,7 @@ import {
 } from "./listingQuality";
 import { matchesSavedSearch } from "./savedSearchMatcher";
 import { pageInput, pagination } from "../shared/pagination";
-import { buyerWishlist, buyerSavedSearches, portalReviews, portalVendorId, vendorListings, buyerInquiries, vendorInquiries, conversationMessages } from "./portalCollections";
+import { buyerWishlist, buyerSavedSearches, portalReviews, portalVendorId, vendorListing, vendorListings, buyerInquiries, vendorInquiries, conversationMessages } from "./portalCollections";
 import { getVendorTrustSignalsBatch, getVendorVerificationBadgesBatch } from "./vendorTrust";
 import { enqueueListingPublication } from "./savedSearchService";
 import { selectVerificationAdapter } from "./vendorVerificationAdapters";
@@ -1071,6 +1071,10 @@ export const appRouter = router({
       return vendorListings(await portalVendorId(ctx.user.id), input ?? pageInput.parse({}));
     }),
 
+    listing: protectedProcedure.input(z.object({ id: z.number().int().positive() })).query(async ({ ctx, input }) => {
+      return vendorListing(await portalVendorId(ctx.user.id), input.id);
+    }),
+
     analytics: protectedProcedure
       .input(
         z
@@ -1114,8 +1118,8 @@ export const appRouter = router({
           description: z.string().min(10),
           categoryId: z.number().int().positive(),
           listingType: z.enum(["product", "service"]),
-          priceIndication: z.string().optional(),
-          location: z.string().optional(),
+          priceIndication: z.string().trim().max(120).optional(),
+          location: z.string().trim().max(160).optional(),
           remoteAvailable: z.boolean().default(false),
           status: z
             .enum(["draft", "published", "hidden", "archived"])

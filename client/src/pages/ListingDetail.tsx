@@ -10,6 +10,7 @@ import TurnstileField, { turnstileConfigured } from "@/components/TurnstileField
 import { SEOHead } from "@/components/SEOHead";
 import { CollectionPager } from "@/components/CollectionPager";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { parseListingPrice } from "@shared/listingPrice";
 
 export default function ListingDetail() {
   const [, navigate] = useLocation();
@@ -123,6 +124,7 @@ export default function ListingDetail() {
     );
   }
 
+  const offerPrice = parseListingPrice(item.priceIndication);
   return (
     <div className="min-h-screen bg-[#f0e8dc] flex flex-col">
       <SEOHead
@@ -137,11 +139,11 @@ export default function ListingDetail() {
           "@type": item.listingType === "service" ? "Service" : "Product",
           name: item.title,
           description: item.description || undefined,
-          offers: item.priceIndication
+          offers: offerPrice && offerPrice.mode !== "inquire"
             ? {
                 "@type": "Offer",
-                price: item.priceIndication.replace(/[^0-9.]/g, "") || undefined,
-                priceCurrency: "USD",
+                price: offerPrice.amount,
+                priceCurrency: offerPrice.currency,
                 availability: "https://schema.org/InStock",
               }
             : undefined,

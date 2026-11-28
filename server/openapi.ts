@@ -639,6 +639,26 @@ export const openapiDocument = {
         },
       },
     },
+    "/api/trpc/vendor.listing": {
+      get: {
+        tags: ["Vendor Portal"],
+        summary: "Get one listing owned by the current vendor (with media) for editing",
+        security: [{ KwantuJwtCookie: [] }],
+        parameters: [{ $ref: "#/components/parameters/TrpcInput" }],
+        responses: {
+          "200": {
+            description: "Owned listing",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TrpcResult" },
+              },
+            },
+          },
+          "401": { description: "Authentication required" },
+          "404": { description: "Listing not found or not owned by the vendor" },
+        },
+      },
+    },
     "/api/trpc/vendor.saveListing": {
       post: {
         tags: ["Vendor Portal"],

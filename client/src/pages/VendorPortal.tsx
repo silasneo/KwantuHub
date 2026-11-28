@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
+import { mediaUrl } from "@/lib/storage";
+import { Archive, Eye, ImagePlus, MapPin, Pencil, Plus } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { SiteHeader, SiteFooter } from "@/components/SiteChrome";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { NotificationPreferences } from "@/components/NotificationPreferences";
 import { ContactVerification } from "@/components/ContactVerification";
 import { VendorVerificationCenter } from "@/components/VendorVerificationCenter";
-import TurnstileField, { turnstileConfigured } from "@/components/TurnstileField";
 import { VendorImageUpload } from "@/components/VendorImageUpload";
 import { useDashboardTab } from "@/hooks/useDashboardTab";
 import { PortalRequestStatus } from "@/components/PortalRequestStatus";
@@ -24,6 +25,13 @@ function formatRelativeTime(value: Date | string | null) {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
+const LISTING_STATUS_STYLES: Record<string, string> = {
+  published: "bg-emerald-100 text-emerald-800",
+  draft: "bg-amber-100 text-amber-900",
+  hidden: "bg-slate-200 text-slate-800",
+  archived: "bg-stone-300 text-stone-800",
+};
+
 type ContactField = {
   label: string;
   value: string;
@@ -39,21 +47,8 @@ export default function VendorPortal() {
   const [businessDescription, setBusinessDescription] = useState("");
   const [businessLocation, setBusinessLocation] = useState("");
   const [headline, setHeadline] = useState("");
-  const [publishChallengeKey, setPublishChallengeKey] = useState(0);
   const [archiveTarget, setArchiveTarget] = useState<{ id: number; title: string } | null>(null);
 
-  // New listing form state
-  const [newTitle, setNewTitle] = useState("");
-  const [newDesc, setNewDesc] = useState("");
-  const [newCategory, setNewCategory] = useState<number | "">("");
-  const [newType, setNewType] = useState<"product" | "service">("product");
-  const [newPrice, setNewPrice] = useState("");
-  const [newLocation, setNewLocation] = useState("");
-  const [newRemote, setNewRemote] = useState(false);
-  const [editingListingId, setEditingListingId] = useState<number>();
-  const [listingImages, setListingImages] = useState<string[]>([]);
-  const [listingStatus, setListingStatus] = useState<"draft" | "published" | "hidden" | "archived">("published");
-  const [imageBusy, setImageBusy] = useState(false);
   const [storeImageBusy, setStoreImageBusy] = useState(false);
   const [logoImages, setLogoImages] = useState<string[]>([]);
   const [coverImages, setCoverImages] = useState<string[]>([]);
@@ -72,7 +67,6 @@ export default function VendorPortal() {
   const [analyticsFrom, setAnalyticsFrom] = useState("");
   const [analyticsTo, setAnalyticsTo] = useState("");
   const [standardsAcknowledged, setStandardsAcknowledged] = useState(false);
-  const [publishTurnstileToken, setPublishTurnstileToken] = useState<string>();
   const [listingPage, setListingPage] = useState(1);
   const [inquiryPage, setInquiryPage] = useState(1);
   const [reviewPage, setReviewPage] = useState(1);
@@ -125,21 +119,6 @@ export default function VendorPortal() {
     setCoverImages(profile.storefront?.coverUrl ? [profile.storefront.coverUrl] : []);
   }, [profile]);
 
-  const saveListingMutation = trpc.vendor.saveListing.useMutation({
-    onSettled: () => { setPublishTurnstileToken(undefined); setPublishChallengeKey(key => key + 1); },
-    onSuccess: () => {
-      setNewTitle("");
-      setNewDesc("");
-      setNewPrice("");
-      setListingImages([]);
-      setEditingListingId(undefined);
-      setNewCategory("");
-      setNewLocation("");
-      setNewRemote(false);
-      setListingStatus("published");
-      utils.vendor.listings.invalidate();
-    },
-  });
   const archiveListingMutation = trpc.vendor.archiveListing.useMutation({
     onSuccess: () => { setArchiveTarget(null); utils.vendor.listings.invalidate(); },
   });
@@ -358,13 +337,13 @@ export default function VendorPortal() {
         </div>
 
         <PortalRequestStatus queries={[{ error: profileError, isLoading: loadingProfile }, { error: listingsError, isLoading: loadingListings }, { error: inquiriesError, isLoading: loadingInquiries }, { error: analyticsError }, { error: reviewsError }, { error: funnelError }]}
-          mutations={[saveListingMutation, archiveListingMutation, replyMutation, markInquiryRead, closeInquiryMutation, reopenInquiryMutation, archiveInquiryMutation, unarchiveInquiryMutation, updateLeadStageMutation, reportConversationMutation, saveProfileMutation, saveStoreMedia, cleanupImages]}
+          mutations={[archiveListingMutation, replyMutation, markInquiryRead, closeInquiryMutation, reopenInquiryMutation, archiveInquiryMutation, unarchiveInquiryMutation, updateLeadStageMutation, reportConversationMutation, saveProfileMutation, saveStoreMedia, cleanupImages]}
           onRetry={() => { utils.vendor.invalidate(); }}>
           <Link href="/vendor/onboarding" className="underline block">Review vendor activation requirements</Link>
         </PortalRequestStatus>
         {activeTab === "inquiries" && inquiryId && <p className="mb-4"><Link href="/vendor?tab=inquiries" className="underline">Show all conversations</Link></p>}
         {activeTab === "inquiries" && inquiryId && inquiries && !inquiries.some(inquiry => inquiry.id === inquiryId) && <p role="alert" className="form-error mb-4">The linked conversation is unavailable in this account. Choose another conversation or <Link href="/support" className="underline">contact support</Link>.</p>}
-        {activeTab === "listings" && <CollectionPager pagination={listingData?.pagination} onPage={setListingPage} label="Listings" />}
+
         {activeTab === "inquiries" && <CollectionPager pagination={inquiryData?.pagination} onPage={setInquiryPage} label="Conversations" />}
         {activeTab === "reviews" && <CollectionPager pagination={reviewData?.pagination} onPage={setReviewPage} label="Reviews" />}
         <AlertDialog open={Boolean(archiveTarget)} onOpenChange={open => { if (!open && !archiveListingMutation.isPending) setArchiveTarget(null); }}>
@@ -390,202 +369,53 @@ export default function VendorPortal() {
         )}
         {/* Listings Tab */}
         {activeTab === "listings" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Create Listing Form */}
-            <div className="lg:col-span-1 bg-white border border-[#d9d0c4] p-6 rounded h-fit">
-              <h3 className="font-serif font-bold text-2xl text-[#0a0a0a] mb-4">
-                {editingListingId ? "Edit Creation / Service" : "Add Creation / Service"}
-              </h3>
-
-              <div className="space-y-4">
-                <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#68635c] block mb-1">
-                    Title
-                  </label>
-                  <input
-                    type="text"
-                    value={newTitle}
-                    onChange={e => setNewTitle(e.target.value)}
-                    placeholder="e.g. Ankara Infinity Dress"
-                    className="w-full text-sm border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0]"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#68635c] block mb-1">
-                    Category
-                  </label>
-                  <select
-                    value={newCategory}
-                    onChange={e => setNewCategory(Number(e.target.value))}
-                    className="w-full text-sm border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0]"
-                  >
-                    <option value="">Select Category</option>
-                    {(categories || []).map(cat => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#68635c] block mb-1">
-                    Type
-                  </label>
-                  <select
-                    value={newType}
-                    onChange={e => setNewType(e.target.value as any)}
-                    className="w-full text-sm border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0]"
-                  >
-                    <option value="product">Product</option>
-                    <option value="service">Service</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#68635c] block mb-1">
-                    Price Indication
-                  </label>
-                  <input
-                    type="text"
-                    value={newPrice}
-                    onChange={e => setNewPrice(e.target.value)}
-                    placeholder="e.g. $85.00 or Inquire"
-                    className="w-full text-sm border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0]"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-[#68635c] block mb-1">
-                    Description
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={newDesc}
-                    onChange={e => setNewDesc(e.target.value)}
-                    placeholder="Materials, origin, turnaround, or package details..."
-                    className="w-full text-sm border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0]"
-                  />
-                </div>
-
-                <VendorImageUpload label="Listing gallery" value={listingImages} onChange={setListingImages} max={5} onBusy={setImageBusy} disabled={saveListingMutation.isPending} />
-                <label className="block text-xs">Listing location
-                  <input value={newLocation} onChange={event => setNewLocation(event.target.value)} maxLength={255} className="block w-full border p-2" placeholder="City or delivery location" />
-                </label>
-                <label className="flex gap-2 text-xs"><input type="checkbox" checked={newRemote} onChange={event => setNewRemote(event.target.checked)} />Remote / virtual delivery available</label>
-                <p className="text-xs">Numeric price filters recognize USD (including bare $) or explicit CAD, e.g. USD 50-100 or CAD 19.99. Other price text remains visible but is excluded from numeric filters.</p>
-                <label className="block text-xs">Listing status
-                  <select value={listingStatus} onChange={event => setListingStatus(event.target.value as typeof listingStatus)} className="block w-full border p-2">
-                    <option value="draft">Draft</option><option value="published">Published</option><option value="hidden">Hidden</option><option value="archived">Archived</option>
-                  </select>
-                </label>
-                <TurnstileField key={publishChallengeKey} action="publish_listing" onToken={setPublishTurnstileToken} />
-                {saveListingMutation.error && (
-                  <p className="form-error text-xs text-red-700">
-                    {saveListingMutation.error.message}
-                  </p>
-                )}
-
-                <button
-                  onClick={() => {
-                    if (!newTitle || !newDesc || !newCategory) return;
-                    if (listingStatus === "archived" && !window.confirm("Archive this listing? It will leave public discovery. Existing inquiries and reviews are preserved.")) return;
-                    saveListingMutation.mutate({
-                      id: editingListingId,
-                      title: newTitle,
-                      description: newDesc,
-                      categoryId: Number(newCategory),
-                      listingType: newType,
-                      priceIndication: newPrice || "Inquire",
-                      status: listingStatus,
-                      media: listingImages,
-                      location: newLocation,
-                      remoteAvailable: newRemote,
-                      turnstileToken: publishTurnstileToken,
-                    });
-                  }}
-                  disabled={
-                    saveListingMutation.isPending ||
-                    (turnstileConfigured && !publishTurnstileToken) ||
-                    imageBusy ||
-                    !newTitle ||
-                    !newDesc ||
-                    !newCategory ||
-                    !profile?.onboardingCompletedAt ||
-                    (listingStatus === "published" && !isApproved)
-                  }
-                  className="w-full text-xs font-bold uppercase tracking-wider text-white brand-gradient py-3 rounded disabled:opacity-50 cursor-pointer"
-                >
-                  {saveListingMutation.isPending
-                    ? "Saving..."
-                    : editingListingId ? "Save listing" : "Save creation / service"}
-                </button>
-                {editingListingId && <button type="button" disabled={imageBusy || saveListingMutation.isPending} onClick={() => {
-                  setEditingListingId(undefined); setListingImages([]); setNewTitle(""); setNewDesc(""); setNewPrice(""); setNewLocation(""); setNewRemote(false); setListingStatus("published");
-                }}>Cancel editing</button>}
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center gap-4">
+              <Link href="/vendor/listings/new" className="brand-gradient inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold text-white shadow-md transition hover:shadow-lg">
+                <Plus className="h-4 w-4" /> Add new listing
+              </Link>
+              <div>
+                <h3 className="font-serif text-2xl font-bold text-[#0a0a0a]">Your listings</h3>
+                <p className="text-xs text-[#68635c]">{listingData?.pagination?.total ?? listings?.length ?? 0} total · products and services buyers can discover</p>
               </div>
             </div>
-
-            {/* Existing Listings */}
-            <div className="lg:col-span-2 space-y-4">
-              <h3 className="font-serif font-bold text-2xl text-[#0a0a0a] mb-4">
-                Your Listings
-              </h3>
-
-              {(listings?.length || 0) === 0 ? (
-                <div className="bg-white border border-[#d9d0c4] p-8 rounded text-center text-[#68635c] font-serif">
-                  No listings created yet. Use the form to publish your first
-                  piece.
-                </div>
-              ) : (
-                listings?.map(item => (
-                  <div
-                    key={item.id}
-                    className="bg-white border border-[#d9d0c4] p-5 rounded flex justify-between items-center"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider bg-[#faf6f0] text-[#0a0a0a] px-2 py-0.5 rounded">
-                          {item.listingType}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
-                            item.status === "published"
-                              ? "bg-green-100 text-green-800"
-                              : "bg-gray-100 text-gray-800"
-                          }`}
-                        >
-                          {item.status}
-                        </span>
-                      </div>
-                      <h4 className="font-serif font-bold text-xl text-[#0a0a0a]">
-                        {item.title}
-                      </h4>
-                      <p className="text-xs text-[#68635c] mt-1 font-serif">
-                        {item.priceIndication || "Inquire"}
-                      </p>
-                    </div>
-
-                    <button type="button" className="text-xs underline" disabled={imageBusy || saveListingMutation.isPending} onClick={() => {
-                      setEditingListingId(item.id); setNewTitle(item.title); setNewDesc(item.description);
-                      setNewCategory(item.categoryId); setNewType(item.listingType); setNewPrice(item.priceIndication ?? "");
-                      setNewLocation(item.location ?? ""); setNewRemote(item.remoteAvailable);
-                      setListingStatus(["draft", "published", "hidden", "archived"].includes(item.status) ? item.status as typeof listingStatus : "draft");
-                      setListingImages(item.media.map(image => image.url));
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}>Edit listing &amp; gallery</button>
-                    <Link
-                      href={`/listings/${item.slug}?preview=1`}
-                      className="text-xs font-bold uppercase tracking-wider text-[#d71466] hover:underline"
-                    >
-                      Preview →
+            {listingsError ? null : loadingListings ? (
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {Array.from({ length: 3 }, (_, index) => <div key={index} className="h-80 animate-pulse rounded-2xl border border-[#d9d0c4] bg-white" />)}
+              </div>
+            ) : (listings?.length || 0) === 0 ? (
+              <div className="rounded-2xl border-2 border-dashed border-[#d9d0c4] bg-white p-10 text-center">
+                <ImagePlus className="mx-auto h-10 w-10 text-[#d71466]" />
+                <p className="mt-3 font-serif text-xl font-bold text-[#0a0a0a]">No listings yet</p>
+                <p className="mt-1 text-sm text-[#68635c]">Add your first product or service with photos, a price and your location.</p>
+                <Link href="/vendor/listings/new" className="mt-5 inline-flex items-center gap-2 rounded-full border border-[#d71466] px-5 py-2 text-sm font-semibold text-[#d71466] hover:bg-[#fdf2f6]"><Plus className="h-4 w-4" />Add new listing</Link>
+              </div>
+            ) : (
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {listings?.map(item => (
+                  <article key={item.id} className="group flex flex-col overflow-hidden rounded-2xl border border-[#d9d0c4] bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+                    <Link href={`/vendor/listings/${item.id}/edit`} className="relative block aspect-[4/3] bg-[#faf6f0]" aria-label={`Edit ${item.title}`}>
+                      {item.media[0] ? <img src={mediaUrl(item.media[0].url)} alt="" className="h-full w-full object-cover" loading="lazy" />
+                        : <span className="grid h-full place-items-center text-xs text-[#8a8378]"><ImagePlus className="h-8 w-8" /></span>}
+                      <span className={`absolute left-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider shadow-sm ${LISTING_STATUS_STYLES[item.status] ?? "bg-gray-100 text-gray-800"}`}>{item.status}</span>
+                      {item.media.length > 1 && <span className="absolute bottom-3 right-3 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">{item.media.length} photos</span>}
                     </Link>
-                    {item.status !== "archived" && <button type="button" className="text-xs text-red-700 underline" disabled={archiveListingMutation.isPending} onClick={() => setArchiveTarget({ id: item.id, title: item.title })}>Archive listing</button>}
-                  </div>
-                ))
-              )}
-            </div>
+                    <div className="flex flex-1 flex-col p-4">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#d71466]">{item.listingType}</p>
+                      <h4 className="mt-1 line-clamp-2 font-serif text-lg font-bold leading-snug text-[#0a0a0a]">{item.title}</h4>
+                      <p className="mt-1 text-sm font-semibold text-[#0a0a0a]">{item.priceIndication || "Inquire"}</p>
+                      {(item.location || item.remoteAvailable) && <p className="mt-1 flex items-center gap-1 text-xs text-[#68635c]"><MapPin className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{[item.location, item.remoteAvailable ? "Remote available" : ""].filter(Boolean).join(" · ")}</span></p>}
+                      <div className="mt-auto flex items-center gap-2 border-t border-[#eee8df] pt-3 mt-4">
+                        <Link href={`/vendor/listings/${item.id}/edit`} className="inline-flex items-center gap-1.5 rounded-full bg-[#0a0a0a] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#d71466]"><Pencil className="h-3.5 w-3.5" />Edit</Link>
+                        <Link href={`/listings/${item.slug}?preview=1`} className="inline-flex items-center gap-1.5 rounded-full border border-[#d9d0c4] px-3 py-1.5 text-xs font-semibold text-[#0a0a0a] hover:border-[#d71466] hover:text-[#d71466]"><Eye className="h-3.5 w-3.5" />Preview</Link>
+                        {item.status !== "archived" && <button type="button" aria-label={`Archive ${item.title}`} title="Archive listing" className="ml-auto grid h-8 w-8 place-items-center rounded-full text-[#68635c] hover:bg-red-50 hover:text-red-700" disabled={archiveListingMutation.isPending} onClick={() => setArchiveTarget({ id: item.id, title: item.title })}><Archive className="h-4 w-4" /></button>}
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+            <CollectionPager pagination={listingData?.pagination} onPage={setListingPage} label="Listings" />
           </div>
         )}
 

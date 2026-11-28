@@ -12,6 +12,7 @@ import VendorStorefront from "./pages/VendorStorefront";
 import BuyerAccount from "./pages/BuyerAccount";
 import VendorPortal from "./pages/VendorPortal";
 import VendorOnboarding from "./pages/VendorOnboarding";
+import VendorListingEditor from "./pages/VendorListingEditor";
 import AdminDashboard from "./pages/AdminDashboard";
 import UserProfile from "./pages/UserProfile";
 import AboutPage from "./pages/About";
@@ -37,6 +38,8 @@ function Router() {
       <Route path="/profile">{() => <VerifiedAccountGate><UserProfile /></VerifiedAccountGate>}</Route>
       <Route path="/vendor">{() => <VerifiedAccountGate><VendorPortal /></VerifiedAccountGate>}</Route>
       <Route path="/vendor/onboarding">{() => <VerifiedAccountGate><VendorOnboarding /></VerifiedAccountGate>}</Route>
+      <Route path="/vendor/listings/new">{() => <VerifiedAccountGate><VendorListingEditor /></VerifiedAccountGate>}</Route>
+      <Route path="/vendor/listings/:id/edit">{() => <VerifiedAccountGate><VendorListingEditor /></VerifiedAccountGate>}</Route>
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/about" component={AboutPage} />
       <Route path="/login" component={LoginPage} />

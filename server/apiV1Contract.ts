@@ -28,6 +28,7 @@ export const REST_QUERY_OPERATIONS = {
   "buyer.savedSearches": "List the current buyer saved searches",
   "vendor.getProfile": "Get the current vendor profile",
   "vendor.listings": "List the current vendor listings",
+  "vendor.listing": "Get one listing owned by the current vendor for editing",
   "vendor.analytics": "Get scoped vendor analytics",
   "vendor.reviews": "List vendor reviews",
   "vendor.inquiries": "Page vendor inquiry summaries; messages use the separate participant endpoint",

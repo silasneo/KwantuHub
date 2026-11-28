@@ -181,6 +181,8 @@ describe("public SEO publication policy", () => {
     "/profile",
     "/vendor",
     "/vendor/onboarding",
+    "/vendor/listings/new",
+    "/vendor/listings/12/edit",
     "/admin",
     "/reset-password",
     "/listings/secret?preview=true",

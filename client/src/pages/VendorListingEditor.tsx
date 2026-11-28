@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { toast } from "sonner";
-import { ArrowLeft, Eye, EyeOff, FileEdit, Globe2, Loader2, MapPin, Package, Sparkles, Wrench } from "lucide-react";
+import { ArrowLeft, Check, Eye, EyeOff, FileEdit, Globe, Globe2, Loader2, MapPin, Package, Sparkles, Truck, Wrench } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { mediaUrl } from "@/lib/storage";
@@ -13,6 +13,8 @@ import { Combobox } from "@/components/Combobox";
 import { Switch } from "@/components/ui/switch";
 import TurnstileField, { turnstileConfigured } from "@/components/TurnstileField";
 import { cn } from "@/lib/utils";
+import { CountryFlag } from "@/components/CountryFlag";
+import { countryFromLocation, parseShipsTo, type ShippingScope } from "@shared/shipping";
 import {
   PRICE_UNITS, formatListingPrice, parseListingPrice, sanitizeAmount, validateListingPrice,
   type ListingPrice, type PriceMode, type PriceUnit,
@@ -85,6 +87,8 @@ export default function VendorListingEditor() {
   const [legacyPrice, setLegacyPrice] = useState("");
   const [location, setLocation] = useState("");
   const [remote, setRemote] = useState(false);
+  const [shippingScope, setShippingScope] = useState<ShippingScope>("domestic");
+  const [shipsTo, setShipsTo] = useState<string[]>([]);
   const [status, setStatus] = useState<Status>("published");
   const [media, setMedia] = useState<string[]>([]);
   const [imageBusy, setImageBusy] = useState(false);
@@ -125,12 +129,14 @@ export default function VendorListingEditor() {
       setLegacyPrice(parsed ? "" : existing.priceIndication ?? "");
       setLocation(existing.location ?? "");
       setRemote(existing.remoteAvailable);
+      setShippingScope((existing.shippingScope ?? "domestic") as ShippingScope);
+      setShipsTo(existing.shippingScope === "selected" ? parseShipsTo(existing.shipsTo) : []);
       setStatus(existing.status as Status);
       setMedia(existing.media.map(item => item.url));
       setHydrated(true);
     } else if (profile) {
       setLocation(profile.location ?? "");
-      setRemote(Boolean(profile.remoteAvailable));
+      setRemote(false);
       setPrice(emptyPrice(defaultCurrency));
       setHydrated(true);
       const offered = new Set(currencyOptions.map(option => option.value));
@@ -155,10 +161,14 @@ export default function VendorListingEditor() {
   const isApproved = profile?.approvalStatus === "approved";
   const onboarded = Boolean(profile?.onboardingCompletedAt);
   const priceError = validateListingPrice(price);
+  const countryNames = useMemo(() => Object.fromEntries(geoCountries.map(country => [country.code, country.name])), [geoCountries]);
+  const homeCode = countryFromLocation(location, countryNames);
+  const homeName = homeCode ? countryNames[homeCode] ?? homeCode : undefined;
   const errors = {
     media: media.length || status !== "published" ? "" : "Add at least one photo before publishing so buyers can see what you offer.",
     title: title.trim().length < 2 ? "Add a title of at least 2 characters." : "",
     category: categoryId ? "" : "Choose a category.",
+    shipping: shippingScope === "selected" && !shipsTo.length ? "Choose at least one country." : shippingScope === "domestic" && !homeCode ? "Set a listing location with a country, or choose another destination." : "",
     description: description.trim().length < 10 ? "Describe your listing in at least 10 characters." : "",
     price: priceError ?? "",
   };
@@ -167,6 +177,8 @@ export default function VendorListingEditor() {
     : !isApproved ? "Your vendor account must be approved before you can save listings."
     : status === "published" && turnstileConfigured && !turnstileToken ? "Complete the security check to publish." : "";
   const pricePreview = priceError ? "" : formatListingPrice(price);
+  const destinationVerb = listingType === "service" ? "Available in" : "Ships to";
+  const destinationSummary = shippingScope === "worldwide" ? "Worldwide" : shippingScope === "selected" ? shipsTo.map(code => countryNames[code] ?? code).join(", ") : homeName ?? "Your country";
   const category = categories?.find(item => String(item.id) === categoryId);
 
   const submit = () => {
@@ -182,6 +194,8 @@ export default function VendorListingEditor() {
       priceIndication: formatListingPrice(price),
       location: location.trim(),
       remoteAvailable: remote,
+      shippingScope,
+      shipsTo: shippingScope === "domestic" ? (homeCode ? [homeCode] : []) : shippingScope === "selected" ? shipsTo : [],
       status,
       media,
       turnstileToken,
@@ -191,7 +205,7 @@ export default function VendorListingEditor() {
   const clear = () => {
     setTitle(""); setDescription(""); setCategoryId(""); setListingType("product");
     setPrice(emptyPrice(defaultCurrency)); setMedia([]); setStatus("published"); setSubmitted(false);
-    setLocation(profile?.location ?? ""); setRemote(Boolean(profile?.remoteAvailable)); setFormKey(key => key + 1);
+    setLocation(profile?.location ?? ""); setRemote(false); setShippingScope("domestic"); setShipsTo([]); setFormKey(key => key + 1);
   };
 
   const showError = (message: string) => submitted && message ? <p role="alert" className="mt-1.5 text-xs text-red-700">{message}</p> : null;
@@ -306,8 +320,62 @@ export default function VendorListingEditor() {
                 {pricePreview && <p className="text-xs text-[#68635c]">Buyers will see: <span className="font-semibold text-[#0a0a0a]">{pricePreview}</span></p>}
               </Section>
 
-              <Section title="Location" description="Defaults to your vendor profile location. Change it if this listing ships or is delivered from elsewhere.">
+              <Section title="Location & delivery" description="Defaults to your vendor profile location. Choose where buyers can receive this listing.">
                 <LocationPicker value={location} onChange={setLocation} disabled={save.isPending} preferredCountries={(enabledCountries ?? []).map(item => item.countryCode)} />
+                <div>
+                  <p className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-[#0a0a0a]"><Truck className="h-4 w-4 text-[#68635c]" />{destinationVerb}</p>
+                  <div role="radiogroup" aria-label={destinationVerb} className="grid grid-cols-3 gap-1 rounded-xl border border-[#d9d0c4] bg-[#faf6f0] p-1">
+                    {([
+                      { value: "domestic", label: homeName ? `${homeName} only` : "My country", icon: homeCode ? <CountryFlag code={homeCode} /> : <MapPin className="h-3.5 w-3.5" /> },
+                      { value: "selected", label: "Selected countries", icon: <Check className="h-3.5 w-3.5" /> },
+                      { value: "worldwide", label: "Worldwide", icon: <Globe className="h-3.5 w-3.5" /> },
+                    ] as const).map(option => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={shippingScope === option.value}
+                        disabled={save.isPending}
+                        onClick={() => {
+                          setShippingScope(option.value);
+                          if (option.value === "selected" && !shipsTo.length && homeCode && enabledCountries?.some(item => item.countryCode === homeCode)) setShipsTo([homeCode]);
+                        }}
+                        className={cn(
+                          "flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-center text-xs font-semibold transition sm:text-sm",
+                          shippingScope === option.value ? "bg-white text-[#0a0a0a] shadow-sm ring-1 ring-[#d71466]/40" : "text-[#68635c] hover:bg-white/60 hover:text-[#0a0a0a]",
+                        )}
+                      >
+                        {option.icon}<span className="truncate">{option.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {shippingScope === "selected" && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {(enabledCountries ?? []).map(country => {
+                        const on = shipsTo.includes(country.countryCode);
+                        return (
+                          <button
+                            key={country.countryCode}
+                            type="button"
+                            aria-pressed={on}
+                            disabled={save.isPending}
+                            onClick={() => setShipsTo(prev => on ? prev.filter(code => code !== country.countryCode) : [...prev, country.countryCode])}
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                              on ? "border-[#d71466] bg-[#d71466]/10 text-[#0a0a0a]" : "border-[#d9d0c4] bg-white text-[#68635c] hover:border-[#b9ab99]",
+                            )}
+                          >
+                            <CountryFlag code={country.countryCode} />{country.name}{on && <Check className="h-3 w-3 text-[#d71466]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className="mt-1.5 text-xs text-[#68635c]">
+                    {shippingScope === "worldwide" ? "Shown to buyers in every country." : shippingScope === "selected" ? "Shown only to buyers shopping in the countries you pick." : "Shown to buyers in your listing's country."}
+                  </p>
+                  {showError(errors.shipping)}
+                </div>
                 <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-[#d9d0c4] bg-[#faf6f0] p-4">
                   <span>
                     <span className="block text-sm font-semibold text-[#0a0a0a]">Remote / virtual delivery available</span>
@@ -329,6 +397,7 @@ export default function VendorListingEditor() {
                   <p className="line-clamp-2 font-serif text-lg font-bold leading-snug text-[#0a0a0a]">{title || "Your listing title"}</p>
                   <p className="text-sm font-semibold text-[#0a0a0a]">{pricePreview || "Price"}</p>
                   <p className="flex items-center gap-1 text-xs text-[#68635c]"><MapPin className="h-3.5 w-3.5" />{location || "Location"}{remote ? " · Remote available" : ""}</p>
+                  <p className="flex items-center gap-1 text-xs text-[#68635c]"><Truck className="h-3.5 w-3.5" />{destinationVerb} {destinationSummary || "—"}</p>
                 </div>
               </section>
 

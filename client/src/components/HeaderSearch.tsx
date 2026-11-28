@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { Search, X } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { useShipTo } from "@/lib/shipTo";
 
 type HeaderSearchProps = {
   onNavigate?: () => void;
@@ -23,8 +24,9 @@ export function HeaderSearch({ onNavigate }: HeaderSearchProps) {
   }, [query]);
 
   const suggest = open && debounced.length > 1;
+  const { shipTo } = useShipTo();
   const { data: listings } = trpc.marketplace.search.useQuery(
-    { q: debounced, pageSize: 4 },
+    { q: debounced, pageSize: 4, shipTo },
     { enabled: suggest, staleTime: 30_000 }
   );
   const { data: vendors } = trpc.vendors.list.useQuery(

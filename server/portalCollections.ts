@@ -1,7 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import type { MySqlTable } from "drizzle-orm/mysql-core";
 import {
   inquiries,
+  listingViews,
   listings,
   messages,
   reviews,
@@ -102,6 +104,48 @@ export async function portalReviews(
     .limit(input.pageSize)
     .offset((input.page - 1) * input.pageSize);
   return { items, pagination: pagination(Number(count.total), input) };
+}
+
+async function unreadConversationCount(scope: SQL, viewerId: number) {
+  const db = await database();
+  const [row] = await db
+    .select({ total: sql<number>`count(distinct ${messages.inquiryId})` })
+    .from(messages)
+    .innerJoin(inquiries, eq(inquiries.id, messages.inquiryId))
+    .where(and(scope, eq(messages.isHidden, false), sql`${messages.senderId} <> ${viewerId}`, sql`${messages.readAt} is null`));
+  return Number(row?.total ?? 0);
+}
+
+async function countWhere(table: MySqlTable, scope: SQL | undefined) {
+  const db = await database();
+  const [row] = await db.select({ total: sql<number>`count(*)` }).from(table).where(scope);
+  return Number(row?.total ?? 0);
+}
+
+/** Tab badge counts for the buyer portal: item totals plus unread conversations. */
+export async function buyerTabSummary(userId: number) {
+  const [inquiryTotal, unreadConversations, wishlist, history, reviewTotal] = await Promise.all([
+    countWhere(inquiries, eq(inquiries.buyerId, userId)),
+    unreadConversationCount(eq(inquiries.buyerId, userId), userId),
+    countWhere(wishlists, eq(wishlists.buyerId, userId)),
+    countWhere(listingViews, eq(listingViews.viewerId, userId)),
+    countWhere(reviews, eq(reviews.buyerId, userId)),
+  ]);
+  return { inquiries: inquiryTotal, unreadConversations, wishlist, history, reviews: reviewTotal };
+}
+
+/** Tab badge counts for the vendor portal; `newReviews` counts approved reviews after `reviewsSeenAt`. */
+export async function vendorTabSummary(userId: number, vendorId: number | undefined, reviewsSeenAt?: Date) {
+  if (vendorId === undefined) return { listings: 0, inquiries: 0, unreadConversations: 0, reviews: 0, newReviews: 0 };
+  const approved = and(eq(reviews.vendorId, vendorId), eq(reviews.status, "approved"));
+  const [listingTotal, inquiryTotal, unreadConversations, reviewTotal, newReviews] = await Promise.all([
+    countWhere(listings, eq(listings.vendorId, vendorId)),
+    countWhere(inquiries, eq(inquiries.vendorId, vendorId)),
+    unreadConversationCount(eq(inquiries.vendorId, vendorId), userId),
+    countWhere(reviews, approved),
+    reviewsSeenAt ? countWhere(reviews, and(approved, sql`${reviews.createdAt} > ${reviewsSeenAt}`)) : Promise.resolve(0),
+  ]);
+  return { listings: listingTotal, inquiries: inquiryTotal, unreadConversations, reviews: reviewTotal, newReviews };
 }
 
 export async function vendorListing(vendorId: number | undefined, id: number) {

@@ -221,6 +221,9 @@ export const listings = mysqlTable("listings", {
   priceIndication: varchar("priceIndication", { length: 120 }),
   location: varchar("location", { length: 160 }),
   remoteAvailable: boolean("remoteAvailable").default(false).notNull(),
+  shippingScope: mysqlEnum("shippingScope", ["domestic", "selected", "worldwide"]).default("domestic").notNull(),
+  /** Comma-separated ISO 3166-1 alpha-2 codes; null for worldwide listings. */
+  shipsTo: varchar("shipsTo", { length: 255 }),
   status: mysqlEnum("status", [
     "draft",
     "pending",

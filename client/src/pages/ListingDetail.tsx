@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRoute, useLocation, useSearch, Link } from "wouter";
 import { trpc } from "@/lib/trpc";
+import { useShipTo } from "@/lib/shipTo";
+import { ShipsToLine } from "@/components/ShipToSelector";
 import { mediaUrl } from "@/lib/storage";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { SiteHeader, SiteFooter } from "@/components/SiteChrome";
@@ -51,12 +53,14 @@ export default function ListingDetail() {
     error,
   } = trpc.marketplace.getListing.useQuery({ slug, preview: preview || undefined }, { enabled: !!slug });
 
+  const { shipTo } = useShipTo();
   // Fetch related listings based on category and listing ID
   const { data: relatedItems } = trpc.marketplace.getRelated.useQuery(
     {
       listingId: item?.id || 0,
       categoryId: item?.categoryId || 0,
       limit: 3,
+      shipTo,
     },
     { enabled: !!item?.id && !!item?.categoryId }
   );
@@ -228,6 +232,7 @@ export default function ListingDetail() {
                   <span className="text-xs font-serif text-[#68635c] block">
                     {item.location || "North America"}
                   </span>
+                  <ShipsToLine listing={item} />
                 </div>
                 {item.vendor.storefront && (
                   <Link

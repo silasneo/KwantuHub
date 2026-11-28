@@ -65,7 +65,7 @@ export default function VendorListingEditor() {
   const listingId = params.id ? Number(params.id) : undefined;
   const isEdit = listingId !== undefined;
   const [, navigate] = useLocation();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const utils = trpc.useUtils();
 
   const { data: profile, isLoading: loadingProfile } = trpc.vendor.getProfile.useQuery(undefined, { enabled: isAuthenticated });
@@ -213,7 +213,12 @@ export default function VendorListingEditor() {
           {!isEdit && hydrated && <button type="button" onClick={clear} className="rounded-full border border-[#d9d0c4] bg-white px-4 py-2 text-sm font-medium text-[#68635c] hover:border-[#d71466] hover:text-[#d71466]">Clear form</button>}
         </div>
 
-        {isEdit && loadError ? (
+        {!authLoading && !isAuthenticated ? (
+          <div className="mt-8 rounded-2xl border border-[#d9d0c4] bg-white p-8 text-center">
+            <p className="font-serif text-lg text-[#0a0a0a]">Sign in to add or edit your listings.</p>
+            <Link href="/login" className="mt-4 inline-block rounded-full brand-gradient px-6 py-2.5 text-sm font-semibold text-white">Sign in</Link>
+          </div>
+        ) : isEdit && loadError ? (
           <div role="alert" className="mt-8 rounded-2xl border border-[#d9d0c4] bg-white p-8 text-center">
             <p className="font-serif text-lg text-[#0a0a0a]">{loadError.message}</p>
             <Link href="/vendor?tab=listings" className="mt-4 inline-block text-sm font-semibold text-[#d71466] underline">Return to listings</Link>

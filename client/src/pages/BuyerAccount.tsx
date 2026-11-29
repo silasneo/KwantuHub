@@ -159,7 +159,8 @@ export default function BuyerAccount() {
       <SiteHeader />
 
       <main className="flex-1 max-w-6xl mx-auto px-4 sm:px-8 py-12 w-full">
-        <div className="mb-8">
+        <div className="mb-8 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+         <div>
           <span className="text-xs font-bold uppercase tracking-widest text-[#d71466] block mb-2">
             BUYER PORTAL
           </span>
@@ -170,6 +171,15 @@ export default function BuyerAccount() {
             Welcome back, {user?.name || "Community Member"}. Manage inquiries
             and saved creations.
           </p>
+         </div>
+          {user?.role === "vendor" && (
+            <Link
+              href="/vendor"
+              className="shrink-0 rounded border border-[#fe8129] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#c2570c] transition hover:bg-[#fe8129] hover:text-white"
+            >
+              Switch to selling →
+            </Link>
+          )}
         </div>
 
         {/* Tabs */}

@@ -6,7 +6,7 @@ export function EmailPolicySettings() {
   const [domain, setDomain] = useState("");
   const [policy, setPolicy] = useState<"allow" | "block" | "inherit">("block");
   const [reason, setReason] = useState("");
-  const save = trpc.admin.setEmailDomainOverride.useMutation({ onSuccess: () => status.refetch() });
+  const save = trpc.admin.setEmailDomainOverride.useMutation({ meta: { successToast: "Domain policy saved", errorToast: false }, onSuccess: () => status.refetch() });
   const field = "w-full border rounded p-3";
   return <section className="space-y-5">
     <h2 className="font-serif text-3xl">Email screening</h2>

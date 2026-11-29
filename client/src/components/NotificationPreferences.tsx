@@ -30,6 +30,7 @@ export function NotificationPreferences() {
   }, [data]);
 
   const update = trpc.notifications.updatePreferences.useMutation({
+    meta: { successToast: "Notification preferences saved", errorToast: false },
     onSuccess: next => {
       setForm(current => ({
         ...current,

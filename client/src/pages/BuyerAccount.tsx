@@ -72,12 +72,15 @@ export default function BuyerAccount() {
     onError: error => toast.error(error.message || "Couldn't update saved items"),
   });
   const removeView = trpc.buyer.removeViewHistory.useMutation({
+    meta: { successToast: "Removed from recently viewed" },
     onSuccess: () => { utils.buyer.viewHistory.invalidate(); utils.buyer.tabSummary.invalidate(); },
   });
   const clearViews = trpc.buyer.clearViewHistory.useMutation({
+    meta: { successToast: "Recently viewed history cleared" },
     onSuccess: () => { utils.buyer.viewHistory.invalidate(); utils.buyer.tabSummary.invalidate(); },
   });
   const replyInquiry = trpc.buyer.replyInquiry.useMutation({
+    meta: { successToast: "Message sent" },
     onSuccess: (_, vars) => {
       setReplyText(prev => ({ ...prev, [vars.inquiryId]: "" }));
       utils.buyer.inquiries.invalidate();
@@ -85,18 +88,23 @@ export default function BuyerAccount() {
     },
   });
   const markInquiryRead = trpc.buyer.markInquiryRead.useMutation({
+    meta: { errorToast: "Couldn't mark conversation as read" },
     onSuccess: () => { utils.buyer.inquiries.invalidate(); utils.buyer.tabSummary.invalidate(); utils.buyer.messages.invalidate(); },
   });
   const closeInquiry = trpc.buyer.closeInquiry.useMutation({
+    meta: { successToast: "Conversation marked resolved" },
     onSuccess: () => utils.buyer.inquiries.invalidate(),
   });
   const reopenInquiry = trpc.buyer.reopenInquiry.useMutation({
+    meta: { successToast: "Conversation reopened" },
     onSuccess: () => utils.buyer.inquiries.invalidate(),
   });
   const archiveInquiry = trpc.buyer.archiveInquiry.useMutation({
+    meta: { successToast: "Conversation archived" },
     onSuccess: () => utils.buyer.inquiries.invalidate(),
   });
   const unarchiveInquiry = trpc.buyer.unarchiveInquiry.useMutation({
+    meta: { successToast: "Conversation restored to inbox" },
     onSuccess: () => utils.buyer.inquiries.invalidate(),
   });
   const [reportingInquiry, setReportingInquiry] = useState<{ id: number; name: string } | null>(null);
@@ -113,6 +121,7 @@ export default function BuyerAccount() {
   });
   const updateProfile = trpc.auth.updateProfile.useMutation();
   const changePassword = trpc.auth.changePassword.useMutation({
+    meta: { errorToast: false },
     onSuccess: () => {
       setCurrentPassword("");
       setNewPassword("");

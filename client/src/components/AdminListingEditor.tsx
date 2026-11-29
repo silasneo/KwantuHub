@@ -28,6 +28,7 @@ export function AdminListingEditor({
   const [remoteAvailable, setRemote] = useState(listing.remoteAvailable);
   const [reason, setReason] = useState("");
   const edit = trpc.admin.editListing.useMutation({
+    meta: { successToast: "Listing updated", errorToast: false },
     onSuccess: () => {
       utils.admin.listings.invalidate();
       onClose();

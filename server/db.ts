@@ -296,7 +296,9 @@ export async function searchListings(filters: SearchFilters = {}) {
   const numericPrice = numericPriceExpressions();
   if (filters.minPrice !== undefined || filters.maxPrice !== undefined ||
       filters.sort === "price_low" || filters.sort === "price_high") {
-    conditions.push(sql`${numericPrice.currency} = ${filters.currency ?? "USD"}`);
+    conditions.push(filters.currency
+      ? sql`${numericPrice.currency} = ${filters.currency}`
+      : sql`${numericPrice.currency} IS NOT NULL`);
   }
   if (filters.minPrice !== undefined) {
     conditions.push(sql`${numericPrice.max} >= ${filters.minPrice}`);
@@ -346,7 +348,8 @@ export async function searchListings(filters: SearchFilters = {}) {
     .innerJoin(vendorProfiles, eq(listings.vendorId, vendorProfiles.id))
     .leftJoin(storefronts, eq(listings.storefrontId, storefronts.id))
     .where(whereClause)
-    .orderBy(orderExpr, filters.sort === "oldest" || filters.sort === "title" || filters.sort === "price_low" ? listings.id : desc(listings.id))
+    // Without a currency, price sorts group by currency so amounts are never compared across currencies.
+    .orderBy(...(!filters.currency && (filters.sort === "price_low" || filters.sort === "price_high") ? [numericPrice.currency] : []), orderExpr, filters.sort === "oldest" || filters.sort === "title" || filters.sort === "price_low" ? listings.id : desc(listings.id))
     .limit(pageSize)
     .offset(offset);
 

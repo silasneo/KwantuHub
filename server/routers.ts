@@ -503,7 +503,8 @@ export const appRouter = router({
           price: z.string().optional(),
           minPrice: priceBoundSchema.optional(),
           maxPrice: priceBoundSchema.optional(),
-          currency: currencyCodeSchema,
+          // Omitted = all currencies (Worldwide/North America); numeric bounds then need a currency.
+          currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a three-letter currency code.").optional(),
           remote: z.boolean().optional(),
           verified: z.boolean().optional(),
           shipTo: shipToSchema,
@@ -511,6 +512,7 @@ export const appRouter = router({
           page: z.number().int().min(1).max(10000).default(1),
           pageSize: z.number().int().min(1).max(48).default(12),
         }).refine(value => value.minPrice === undefined || value.maxPrice === undefined || value.minPrice <= value.maxPrice, "Minimum price must not exceed maximum price.")
+                  .refine(value => value.currency || (value.minPrice === undefined && value.maxPrice === undefined), "Choose a currency to filter by price; currencies are not converted.")
       )
       .query(async ({ input }) => {
         return searchListings(input);

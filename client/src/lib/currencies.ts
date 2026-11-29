@@ -3,6 +3,9 @@ import { loadCountries, type GeoCountry } from "@/lib/geo";
 
 export type CurrencyOption = { value: string; label: string };
 
+/** URL/filter value meaning "don't filter by currency". */
+export const ALL_CURRENCIES = "all";
+
 const displayNames = typeof Intl !== "undefined" && "DisplayNames" in Intl
   ? new Intl.DisplayNames(["en"], { type: "currency" })
   : undefined;
@@ -13,8 +16,9 @@ export function currencyLabel(code: string) {
 }
 
 /**
- * Currencies of the platform's enabled countries (USD first), plus the currency a
- * Ship-to choice implies: the destination country's currency, or USD for regions.
+ * Currencies of the platform's enabled countries (USD first), plus the default a
+ * Ship-to choice implies: the destination country's currency, or all currencies for
+ * North America / Worldwide.
  */
 export function useEnabledCurrencies(enabledCountries: { countryCode: string }[]) {
   const [geoCountries, setGeoCountries] = useState<GeoCountry[]>([]);
@@ -30,7 +34,8 @@ export function useEnabledCurrencies(enabledCountries: { countryCode: string }[]
     const options: CurrencyOption[] = Array.from(codes).map(value => ({ value, label: currencyLabel(value) }));
     const currencyForShipTo = (shipTo?: string) => {
       const code = shipTo ? currencyByCountry.get(shipTo) : undefined;
-      return code && codes.has(code) ? code : "USD";
+      if (!shipTo || shipTo.length !== 2) return ALL_CURRENCIES;
+      return code && codes.has(code) ? code : ALL_CURRENCIES;
     };
     return { options, currencyForShipTo, ready: geoCountries.length > 0 };
   }, [enabledCountries, geoCountries]);

@@ -1,0 +1,1 @@
+ALTER TABLE `savedSearches` MODIFY COLUMN `currency` varchar(3) NOT NULL DEFAULT 'USD';

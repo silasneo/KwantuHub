@@ -11,13 +11,13 @@ describe("listing price helpers", () => {
     expect(sanitizeAmount(".5")).toBe("0.5");
   });
 
-  it("formats prices that discovery filters still recognize for USD and CAD", () => {
+  it("formats prices that discovery filters recognize in any currency", () => {
     expect(formatListingPrice(price({ amount: "1500" }))).toBe("USD 1,500.00");
     expect(parsePriceIndication(formatListingPrice(price({ amount: "1500" })))).toEqual({ min: 1500, max: 1500, currency: "USD" });
     const range = formatListingPrice(price({ mode: "range", currency: "CAD", amount: "50", maxAmount: "100.5" }));
     expect(range).toBe("CAD 50.00-100.50");
     expect(parsePriceIndication(range)).toEqual({ min: 50, max: 100.5, currency: "CAD" });
-    expect(parsePriceIndication(formatListingPrice(price({ currency: "NGN", amount: "15000" })))).toBeNull();
+    expect(parsePriceIndication(formatListingPrice(price({ currency: "NGN", amount: "15000" })))).toEqual({ min: 15000, max: 15000, currency: "NGN" });
     expect(formatListingPrice(price({ mode: "unit", amount: "35" }))).toBe("USD 35.00 / hour");
     expect(formatListingPrice(price({ mode: "inquire" }))).toBe("Inquire");
   });

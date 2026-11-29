@@ -977,7 +977,7 @@ export const savedSearches = mysqlTable(
     location: varchar("location", { length: 160 }),
     minPrice: decimal("minPrice", { precision: 12, scale: 2 }),
     maxPrice: decimal("maxPrice", { precision: 12, scale: 2 }),
-    currency: mysqlEnum("currency", ["USD", "CAD"]).default("USD").notNull(),
+    currency: varchar("currency", { length: 3 }).default("USD").notNull(),
     remoteOnly: boolean("remoteOnly").default(false).notNull(),
     verifiedVendorOnly: boolean("verifiedVendorOnly").default(false).notNull(),
     alertFrequency: mysqlEnum("alertFrequency", ["immediate", "daily", "off"])

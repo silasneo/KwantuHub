@@ -4,7 +4,8 @@ import { trpc } from "@/lib/trpc";
 import { mediaUrl } from "@/lib/storage";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { SiteHeader, SiteFooter } from "@/components/SiteChrome";
-import { validateDiscoveryBounds, type DiscoveryCurrency } from "@shared/discoveryFilters";
+import { validateDiscoveryBounds } from "@shared/discoveryFilters";
+import { ALL_CURRENCIES, currencyLabel, useEnabledCurrencies } from "@/lib/currencies";
 import { marketplaceFilterUrl } from "@shared/discoveryNavigation";
 import { SHIP_TO_WORLDWIDE } from "@shared/shipping";
 import { shipToLabel, useShipTo } from "@/lib/shipTo";
@@ -25,10 +26,8 @@ export default function MarketplacePage() {
   const minPrice = searchParams.get("min") || "";
   const maxPrice = searchParams.get("max") || "";
   const remoteOnly = searchParams.get("remote") === "true";
-  const verifiedOnly = searchParams.get("verified") === "true";
   const page = Number(searchParams.get("page") || "1");
   const sort = searchParams.get("sort") || "newest";
-  const currency = searchParams.get("currency") || "USD";
   const updateFilter = (key: string, value: string, resetPage = true) => {
     navigate(marketplaceFilterUrl(searchString, key, value, resetPage));
   };
@@ -39,21 +38,30 @@ export default function MarketplacePage() {
   const setMinPrice = (value: string) => updateFilter("min", value);
   const setMaxPrice = (value: string) => updateFilter("max", value);
   const setRemoteOnly = (value: boolean) => updateFilter("remote", value ? "true" : "");
-  const setVerifiedOnly = (value: boolean) => updateFilter("verified", value ? "true" : "");
   const setPage = (value: number) => updateFilter("page", value > 1 ? String(value) : "", false);
   const setSort = (value: string) => updateFilter("sort", value === "newest" ? "" : value);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   const { data: categories, error: categoryError } = trpc.categories.list.useQuery();
   const { shipTo, countries: shipCountries, setShipTo, ready: shipToReady } = useShipTo();
+  const { options: currencyOptions, currencyForShipTo } = useEnabledCurrencies(shipCountries);
+  // An explicit currency in the URL wins; otherwise follow the Ship-to destination.
+  const currencyParam = searchParams.get("currency") || currencyForShipTo(shipTo);
+  const anyCurrency = currencyParam.toLowerCase() === ALL_CURRENCIES;
+  const currency = anyCurrency ? ALL_CURRENCIES : currencyParam.toUpperCase();
+  const currencySelectOptions = [
+    { value: ALL_CURRENCIES, label: "All currencies" },
+    ...currencyOptions,
+    ...(anyCurrency || currencyOptions.some(option => option.value === currency) ? [] : [{ value: currency, label: currencyLabel(currency) }]),
+  ];
   let filterError = "";
   try {
     validateDiscoveryBounds({ minPrice: minPrice ? Number(minPrice) : undefined, maxPrice: maxPrice ? Number(maxPrice) : undefined });
     if (!Number.isSafeInteger(page) || page < 1 || !/^[1-9]\d*$/.test(searchParams.get("page") || "1")) throw new Error("Page must be a positive whole number.");
     if (!["all", "product", "service"].includes(type)) throw new Error("Select a valid offering type.");
     if (!["newest", "oldest", "title", "price_low", "price_high"].includes(sort)) throw new Error("Select a valid sort order.");
-    if (!["USD", "CAD"].includes(currency)) throw new Error("Select USD or CAD; currencies are not converted.");
-    for (const key of ["remote", "verified"]) {
+    if (!anyCurrency && !/^[A-Z]{3}$/.test(currency)) throw new Error("Select a valid currency; currencies are not converted.");
+    for (const key of ["remote"]) {
       if (searchParams.has(key) && !["true", "false"].includes(searchParams.get(key)!)) throw new Error(`Invalid ${key} filter.`);
     }
     if (category && categories && !categories.some(item => item.slug === category)) throw new Error("Unknown category. Choose a category or clear filters.");
@@ -64,12 +72,11 @@ export default function MarketplacePage() {
     category: category || undefined,
     type: type !== "all" ? type as "product" | "service" : undefined,
     location: location || undefined,
-    minPrice: minPrice ? Number(minPrice) : undefined,
-    maxPrice: maxPrice ? Number(maxPrice) : undefined,
+    minPrice: minPrice && !anyCurrency ? Number(minPrice) : undefined,
+    maxPrice: maxPrice && !anyCurrency ? Number(maxPrice) : undefined,
     remote: remoteOnly || undefined,
-    verified: verifiedOnly || undefined,
     shipTo,
-    currency: currency as DiscoveryCurrency,
+    currency: anyCurrency ? undefined : currency,
     sort: sort as "newest" | "oldest" | "title" | "price_low" | "price_high",
     page,
     pageSize: 12,
@@ -224,10 +231,12 @@ export default function MarketplacePage() {
               <label className="text-[10px] font-bold uppercase tracking-wider text-[#68635c] block mb-1">
                 Price range (overlapping offers)
               </label>
-              <select aria-label="Price currency" value={currency} onChange={event => updateFilter("currency", event.target.value)} className="w-full border rounded p-2 mb-2 text-xs">
-                <option value="USD">USD — US dollars</option><option value="CAD">CAD — Canadian dollars</option>
+              <select aria-label="Price currency" value={currency} onChange={event => updateFilter("currency", event.target.value)} className="w-full border border-[#d9d0c4] rounded p-2 mb-2 text-xs bg-white">
+                {currencySelectOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
-              <p className="text-xs mb-2">No currency conversion. Bare $ prices mean USD. “Inquire” and other nonnumeric prices are excluded when a price bound is set.</p>
+              <p className="text-xs mb-2">{anyCurrency
+                ? "Showing listings in every currency. Pick a currency to filter by price — amounts are never converted."
+                : `Matches listings priced in ${currency} only — no currency conversion. Bare $ prices mean USD. “Inquire” and other nonnumeric prices are excluded when a price bound is set.`}</p>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="number"
@@ -235,8 +244,9 @@ export default function MarketplacePage() {
                   step="0.01"
                   value={minPrice}
                   onChange={e => setMinPrice(e.target.value)}
+                  disabled={anyCurrency}
                   placeholder="Min"
-                  className="w-full text-xs border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0]"
+                  className="w-full text-xs border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0] disabled:opacity-50 disabled:cursor-not-allowed"
                 />
                 <input
                   type="number"
@@ -244,8 +254,9 @@ export default function MarketplacePage() {
                   step="0.01"
                   value={maxPrice}
                   onChange={e => setMaxPrice(e.target.value)}
+                  disabled={anyCurrency}
                   placeholder="Max"
-                  className="w-full text-xs border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0]"
+                  className="w-full text-xs border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0] disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
             </div>
@@ -260,15 +271,6 @@ export default function MarketplacePage() {
                   className="mt-0.5"
                 />
                 <span>Offers remote / virtual delivery</span>
-              </label>
-              <label className="flex items-start gap-2 cursor-pointer text-xs font-serif text-[#333] mt-3">
-                <input
-                  type="checkbox"
-                  checked={verifiedOnly}
-                  onChange={e => setVerifiedOnly(e.target.checked)}
-                  className="mt-0.5"
-                />
-                <span>Identity-verified vendors only (not administrator approval or contact verification)</span>
               </label>
             </div>
           </aside>
@@ -297,8 +299,8 @@ export default function MarketplacePage() {
                     <option value="newest">Newest additions</option>
                     <option value="oldest">Oldest</option>
                     <option value="title">Title A–Z</option>
-                    <option value="price_low">Lowest price first ({currency} only)</option>
-                    <option value="price_high">Highest price first ({currency} only)</option>
+                    <option value="price_low">Lowest price first ({anyCurrency ? "by currency" : `${currency} only`})</option>
+                    <option value="price_high">Highest price first ({anyCurrency ? "by currency" : `${currency} only`})</option>
                   </select>
                 </div>
 
@@ -343,8 +345,7 @@ export default function MarketplacePage() {
               location ||
               minPrice ||
               maxPrice ||
-              remoteOnly ||
-              verifiedOnly) && (
+              remoteOnly) && (
               <div className="flex flex-wrap gap-2 mb-6">
                 {type !== "all" && (
                   <span className="bg-[#0a0a0a] text-[#f0e8dc] text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded flex items-center gap-1.5">
@@ -379,7 +380,7 @@ export default function MarketplacePage() {
                     </button>
                   </span>
                 )}
-                {(minPrice || maxPrice) && (
+                {(minPrice || maxPrice) && !anyCurrency && (
                   <span className="bg-[#0a0a0a] text-[#f0e8dc] text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded flex items-center gap-1.5">
                     {currency} {minPrice || "0"}–{maxPrice || "∞"}
                     <button
@@ -401,12 +402,6 @@ export default function MarketplacePage() {
                     >
                       ×
                     </button>
-                  </span>
-                )}
-                {verifiedOnly && (
-                  <span className="bg-[#0a0a0a] text-[#f0e8dc] text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded flex items-center gap-1.5">
-                    Identity verified
-                    <button onClick={() => setVerifiedOnly(false)} className="cursor-pointer">×</button>
                   </span>
                 )}
               </div>

@@ -2,10 +2,10 @@ import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Link } from "wouter";
 import { CollectionPager } from "@/components/CollectionPager";
-import {
-  validateDiscoveryBounds,
-  type DiscoveryCurrency,
-} from "@shared/discoveryFilters";
+import { validateDiscoveryBounds } from "@shared/discoveryFilters";
+import { useEnabledCurrencies } from "@/lib/currencies";
+
+const NO_COUNTRIES: { countryCode: string }[] = [];
 
 export function SavedSearchesCenter() {
   const utils = trpc.useUtils();
@@ -35,8 +35,9 @@ export function SavedSearchesCenter() {
     "immediate" | "daily" | "off"
   >("off");
   const [remoteOnly, setRemoteOnly] = useState(false);
-  const [verifiedVendorOnly, setVerifiedVendorOnly] = useState(false);
-  const [currency, setCurrency] = useState<DiscoveryCurrency>("USD");
+  const [currency, setCurrency] = useState("USD");
+  const { data: shipCountries } = trpc.marketplace.shipCountries.useQuery(undefined, { staleTime: 10 * 60_000 });
+  const { options: currencyOptions } = useEnabledCurrencies(shipCountries?.countries ?? NO_COUNTRIES);
   let boundsError = "";
   try {
     validateDiscoveryBounds({
@@ -138,13 +139,14 @@ export function SavedSearchesCenter() {
           Price currency
           <select
             value={currency}
-            onChange={event =>
-              setCurrency(event.target.value as DiscoveryCurrency)
-            }
-            className="ml-2 border p-1"
+            onChange={event => setCurrency(event.target.value)}
+            className="ml-2 border border-[#d9d0c4] rounded bg-white p-1"
           >
-            <option value="USD">USD</option>
-            <option value="CAD">CAD</option>
+            {currencyOptions.map(option => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </label>
         <p className="text-xs">
@@ -270,17 +272,6 @@ export function SavedSearchesCenter() {
             />
             <span>Remote Delivery Only</span>
           </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={verifiedVendorOnly}
-              onChange={e => setVerifiedVendorOnly(e.target.checked)}
-              className="accent-[#d71466]"
-            />
-            <span>
-              Identity-verified vendors only (not approval/contact verification)
-            </span>
-          </label>
           <div className="flex items-center gap-2 ml-auto">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#68635c]">
               Alerts:
@@ -310,7 +301,6 @@ export function SavedSearchesCenter() {
               maxPrice: maxPrice ? Number(maxPrice) : undefined,
               currency,
               remoteOnly,
-              verifiedVendorOnly,
               alertFrequency: newFrequency,
             });
           }}
@@ -359,8 +349,6 @@ export function SavedSearchesCenter() {
                   {(item.minPrice !== null || item.maxPrice !== null) &&
                     ` · ${item.currency} ${item.minPrice ?? 0}–${item.maxPrice ?? "∞"}`}
                   {item.remoteOnly && " · Remote only"}
-                  {item.verifiedVendorOnly &&
-                    " · Identity-verified vendors only"}
                 </p>
               </div>
 
@@ -414,7 +402,6 @@ export function SavedSearchesCenter() {
                       : {}),
                     currency: item.currency,
                     ...(item.remoteOnly ? { remote: "true" } : {}),
-                    ...(item.verifiedVendorOnly ? { verified: "true" } : {}),
                   })}`}
                   className="text-[11px] font-bold uppercase tracking-wider text-[#d71466] hover:underline"
                 >

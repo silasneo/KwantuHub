@@ -13,6 +13,7 @@ import { VendorImageUpload } from "@/components/VendorImageUpload";
 import { useDashboardTab } from "@/hooks/useDashboardTab";
 import { PortalRequestStatus } from "@/components/PortalRequestStatus";
 import { PortalTabs } from "@/components/PortalTabs";
+import { LocationPicker } from "@/components/LocationPicker";
 import { CollectionPager } from "@/components/CollectionPager";
 import { ConversationMessages } from "@/components/ConversationMessages";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -62,6 +63,8 @@ export default function VendorPortal() {
   const [businessName, setBusinessName] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
   const [businessLocation, setBusinessLocation] = useState("");
+  const [locationHydrated, setLocationHydrated] = useState(false);
+  const { data: enabledCountries } = trpc.marketplace.shipCountries.useQuery(undefined, { staleTime: 10 * 60_000 });
   const [headline, setHeadline] = useState("");
   const [archiveTarget, setArchiveTarget] = useState<{ id: number; title: string } | null>(null);
 
@@ -128,6 +131,7 @@ export default function VendorPortal() {
     setBusinessName(profile.businessName || "");
     setBusinessDescription(profile.description || "");
     setBusinessLocation(profile.location || "");
+    setLocationHydrated(true);
     setHeadline(profile.storefront?.headline || "");
     setPhone(profile.phone || "");
     setWhatsapp(profile.whatsapp || "");
@@ -801,7 +805,13 @@ export default function VendorPortal() {
                 <label className="block text-sm">Business name<input className="block w-full border p-2" maxLength={255} value={businessName} onChange={event => setBusinessName(event.target.value)} /></label>
                 <label className="block text-sm">Headline<input className="block w-full border p-2" maxLength={255} value={headline} onChange={event => setHeadline(event.target.value)} /></label>
                 <label className="block text-sm">Business description<textarea className="block w-full border p-2" maxLength={10000} rows={4} value={businessDescription} onChange={event => setBusinessDescription(event.target.value)} /></label>
-                <label className="block text-sm">Business location<input className="block w-full border p-2" maxLength={255} value={businessLocation} onChange={event => setBusinessLocation(event.target.value)} /></label>
+                <div className="block text-sm">
+                  <span className="mb-1 block">Business location</span>
+                  {/* Mount after the saved location loads so the picker can preselect it. */}
+                  {locationHydrated
+                    ? <LocationPicker value={businessLocation} onChange={setBusinessLocation} disabled={saveProfileMutation.isPending} preferredCountries={(enabledCountries?.countries ?? []).map(item => item.countryCode)} />
+                    : <p className="text-xs text-[#68635c]">Loading location…</p>}
+                </div>
                 <p className="text-xs">These are public business details, not legal identity. Changes do not remove an administrator suspension.</p>
               </div>
               <p className="font-serif text-sm text-[#68635c] mb-6">

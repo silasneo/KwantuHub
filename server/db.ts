@@ -222,7 +222,7 @@ export interface SearchFilters {
   price?: string;
   minPrice?: number;
   maxPrice?: number;
-  currency?: "USD" | "CAD";
+  currency?: string;
   remote?: boolean;
   verified?: boolean;
   /** Ship-to destination: ISO country code, "NA" or "WW". */

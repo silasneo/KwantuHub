@@ -14,7 +14,7 @@ describe.skipIf(!process.env.DISCOVERY_SQL_DATABASE_URL)("MySQL discovery gramma
       null, "", "0", "$50.25-100.75", " USD 1,000.01 ", "CAD 50", "CAD50", "CA$50.123", "US$50 TO US$100",
       "50–100", "50—100", "$50 - $100 USD", "50 CAD", "USD 50-CAD 100", "CAD 50 USD",
       "Inquire", "from $50", "$50/hour", "100-50", "-10", "50-100-200", "12,34", "1.2.3", "1e5",
-      "USD 50\n", "\tCAD\t10.50 - 99.99", "$19.9999", "0.00000000001", "50-50", "50 USD-CAD 100",
+      "USD 50\n", "\tCAD\t10.50 - 99.99", "$19.9999", "0.00000000001", "50-50", "50 USD-CAD 100", "NGN 5,000.00", "MXN 250-400", "NGN 50-MXN 100", "$50 NGN", "NGN 1 NGN",
     ];
     for (const value of examples) {
       const price = numericPriceExpressions(sql`${value}`);

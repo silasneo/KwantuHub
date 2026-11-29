@@ -246,6 +246,13 @@
       "when": 1795905878808,
       "tag": "0034_listing_shipping",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "5",
+      "when": 1795963687078,
+      "tag": "0035_saved_search_currency",
+      "breakpoints": true
     }
   ]
 }

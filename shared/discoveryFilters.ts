@@ -1,4 +1,5 @@
-export type DiscoveryCurrency = "USD" | "CAD";
+/** ISO 4217 code, e.g. "USD", "CAD", "NGN". Prices are never converted between currencies. */
+export type DiscoveryCurrency = string;
 export type DiscoveryBounds = {
   categoryId?: number | null;
   minPrice?: number | null;
@@ -22,22 +23,31 @@ export function validateDiscoveryBounds(filters: DiscoveryBounds): void {
   }
 }
 
+/** Normalises a three-letter currency code; anything else falls back to USD. */
+export function normalizeDiscoveryCurrency(value?: string | null): DiscoveryCurrency {
+  const code = value?.trim().toUpperCase();
+  return code && /^[A-Z]{3}$/.test(code) ? code : "USD";
+}
+
+/**
+ * Parses numeric price text in any ISO currency ("NGN 5,000", "CA$50", "$20-40").
+ * Bare "$" means USD unless another code is present; mixed currencies are rejected.
+ */
 export function parsePriceIndication(value?: string | null): { min: number; max: number; currency: DiscoveryCurrency } | null {
   if (!value) return null;
-  const text = value.trim().toUpperCase();
-  const currencies = text.match(/USD|CAD|CA\$|US\$/g) || [];
-  if (currencies.some(currency => currency.startsWith("CA")) && currencies.some(currency => currency.startsWith("US"))) return null;
-  const currency: DiscoveryCurrency = currencies.some(currency => currency.startsWith("CA")) ? "CAD" : "USD";
+  const text = value.trim().toUpperCase().replace(/CA\$/g, "CAD").replace(/US\$/g, "USD");
+  const codes = text.match(/[A-Z]{3}/g) || [];
+  if (codes.some(code => code !== codes[0])) return null;
+  const currency: DiscoveryCurrency = codes[0] ?? "USD";
   const amount = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
-  const marker = String.raw`(?:(?:USD|CAD|CA\$|US\$|\$)\s*)?`;
-  const match = text.match(new RegExp(`^${marker}(${amount})(?:\\s*(?:-|–|—|TO)\\s*${marker}(${amount}))?\\s*(?:USD|CAD)?$`));
+  const marker = String.raw`(?:(?:[A-Z]{3}|\$)\s*)?`;
+  const match = text.match(new RegExp(`^${marker}(${amount})(?:\\s*(?:-|–|—|TO)\\s*${marker}(${amount}))?\\s*(?:[A-Z]{3})?$`));
   if (!match) return null;
   const min = Number(match[1].replace(/,/g, ""));
   const max = match[2] ? Number(match[2].replace(/,/g, "")) : min;
   if (!Number.isFinite(min) || !Number.isFinite(max) || min > max) return null;
   return { min, max, currency };
 }
-
 export function matchesPriceRange(
   price: string | null | undefined,
   min?: number | null,

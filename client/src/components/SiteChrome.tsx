@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { Menu } from "lucide-react";
+import { ChevronDown, Menu } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { HeaderSearch } from "./HeaderSearch";
 import { MegaMenuNav, useMarketplaceMenu } from "./MegaMenuNav";
 import { NotificationCenter } from "./NotificationCenter";
@@ -60,9 +67,38 @@ function AccountActions({ stacked = false, onNavigate }: { stacked?: boolean; on
     );
   }
 
+  const sections = accountMenuSections(user);
+
+  if (stacked) {
+    return (
+      <div className="flex flex-col gap-5">
+        <p className="font-serif text-sm font-bold text-[#0a0a0a]">{user.name || "Your account"}</p>
+        {sections.map(section => (
+          <div key={section.title}>
+            <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.13em] text-[#d71466]">{section.title}</p>
+            <div className="flex flex-col gap-2.5">
+              {section.links.map(link => (
+                <Link key={link.href} href={link.href} onClick={onNavigate} className="font-serif text-sm text-[#0a0a0a] hover:text-[#d71466]">
+                  {link.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => { onNavigate?.(); logout(); }}
+          className="w-max cursor-pointer font-serif text-xs uppercase tracking-wider text-[#68635c] transition hover:text-[#0a0a0a]"
+        >
+          Sign out
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={wrap}>
-      {!stacked && user.emailVerifiedAt && <NotificationCenter />}
+      {user.emailVerifiedAt && <NotificationCenter />}
       {user.role === "admin" && (
         <Link
           href="/admin"
@@ -88,39 +124,87 @@ function AccountActions({ stacked = false, onNavigate }: { stacked?: boolean; on
       >
         {user.emailVerifiedAt ? "Saved & Inquiries" : "Verify email"}
       </Link>
-      <Link
-        href="/profile"
-        onClick={onNavigate}
-        className="group flex items-center gap-2 transition hover:opacity-80"
-        title="View your profile"
-      >
-        {user.avatarUrl ? (
-          <img
-            src={user.avatarUrl}
-            alt={user.name || "User"}
-            className="h-8 w-8 rounded-full border border-[#d9d0c4] object-cover"
-          />
-        ) : (
-          <div className="brand-gradient flex h-8 w-8 items-center justify-center rounded-full font-serif text-xs font-bold text-white">
-            {user.name ? user.name[0].toUpperCase() : "U"}
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger
+          className="group flex cursor-pointer items-center gap-2 rounded-full outline-none transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#d71466]/40"
+          aria-label="Open account menu"
+        >
+          {user.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt=""
+              className="h-8 w-8 rounded-full border border-[#d9d0c4] object-cover"
+            />
+          ) : (
+            <div className="brand-gradient flex h-8 w-8 items-center justify-center rounded-full font-serif text-xs font-bold text-white">
+              {user.name ? user.name[0].toUpperCase() : "U"}
+            </div>
+          )}
+          <span className="hidden font-serif text-xs font-bold text-[#0a0a0a] group-hover:text-[#d71466] xl:inline">
+            {user.name?.split(" ")[0] || "Account"}
+          </span>
+          <ChevronDown className="h-3.5 w-3.5 text-[#68635c] transition group-data-[state=open]:rotate-180" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={10} className="w-64 rounded-lg border-[#0a0a0a]/10 bg-white p-0 text-[#0a0a0a] shadow-xl">
+          <div className="border-b border-[#0a0a0a]/10 px-4 py-3">
+            <p className="truncate font-serif text-sm font-bold">{user.name || "Your account"}</p>
+            {user.email && <p className="truncate text-xs text-[#68635c]">{user.email}</p>}
           </div>
-        )}
-        <span className={`font-serif text-xs font-bold text-[#0a0a0a] group-hover:text-[#d71466] ${stacked ? "" : "hidden xl:inline"}`}>
-          {user.name?.split(" ")[0] || "Profile"}
-        </span>
-      </Link>
-      <button
-        type="button"
-        onClick={() => {
-          onNavigate?.();
-          logout();
-        }}
-        className="cursor-pointer font-serif text-xs uppercase tracking-wider text-[#68635c] transition hover:text-[#0a0a0a]"
-      >
-        Sign out
-      </button>
+          {sections.map(section => (
+            <div key={section.title} className="border-b border-[#0a0a0a]/10 py-1.5">
+              <DropdownMenuLabel className="px-4 pb-1 pt-1.5 text-[10px] font-extrabold uppercase tracking-[0.13em] text-[#d71466]">
+                {section.title}
+              </DropdownMenuLabel>
+              {section.links.map(link => (
+                <DropdownMenuItem key={link.href} asChild className="cursor-pointer rounded-none px-4 py-2 font-serif text-sm focus:bg-[#f7f1e8] focus:text-[#d71466]">
+                  <Link href={link.href}>{link.label}</Link>
+                </DropdownMenuItem>
+              ))}
+            </div>
+          ))}
+          <DropdownMenuItem
+            onSelect={() => logout()}
+            className="cursor-pointer rounded-none px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#68635c] focus:bg-[#f7f1e8] focus:text-[#0a0a0a]"
+          >
+            Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
+}
+
+type AccountUser = NonNullable<ReturnType<typeof useAuth>["user"]>;
+type MenuSection = { title: string; links: { href: string; label: string }[] };
+
+function accountMenuSections(user: AccountUser): MenuSection[] {
+  if (!user.emailVerifiedAt) {
+    return [{ title: "Account", links: [{ href: "/verify-account", label: "Verify your email" }, { href: "/profile", label: "Profile" }] }];
+  }
+  const sections: MenuSection[] = [
+    {
+      title: "Buying",
+      links: [
+        { href: "/account?tab=inquiries", label: "Conversations" },
+        { href: "/account?tab=wishlist", label: "Saved items" },
+        { href: "/account?tab=reviews", label: "My reviews" },
+        { href: "/account?tab=notifications", label: "Notifications" },
+      ],
+    },
+    {
+      title: "Selling",
+      links: user.role === "vendor"
+        ? [
+            { href: "/vendor", label: "Vendor portal" },
+            { href: "/vendor?tab=inquiries", label: "Buyer inquiries" },
+            { href: "/vendor/listings/new", label: "Add a listing" },
+          ]
+        : [{ href: "/vendor/onboarding", label: "Become a vendor" }],
+    },
+  ];
+  if (user.role === "admin") sections.splice(1, 1, { title: "Admin", links: [{ href: "/admin", label: "Admin control room" }] });
+  sections.push({ title: "Account", links: [{ href: "/profile", label: "Profile" }, { href: "/account?tab=settings", label: "Settings" }] });
+  return sections;
 }
 
 function MobileMenu() {

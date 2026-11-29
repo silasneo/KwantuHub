@@ -313,14 +313,22 @@ export default function VendorPortal() {
             </p>
           </div>
 
-          {profile?.storefront && (
+          <div className="flex flex-wrap gap-2">
             <Link
-              href={`/storefronts/${profile.storefront.slug}?preview=1`}
-              className="text-xs font-bold uppercase tracking-wider text-[#d71466] border border-[#d71466] px-4 py-2 rounded hover:bg-[#d71466] hover:text-white transition"
+              href="/account"
+              className="text-xs font-bold uppercase tracking-wider text-[#0a0a0a] border border-[#0a0a0a]/30 px-4 py-2 rounded hover:border-[#0a0a0a] hover:bg-[#0a0a0a] hover:text-white transition"
             >
-              Preview Storefront →
+              Switch to buying →
             </Link>
-          )}
+            {profile?.storefront && (
+              <Link
+                href={`/storefronts/${profile.storefront.slug}?preview=1`}
+                className="text-xs font-bold uppercase tracking-wider text-[#d71466] border border-[#d71466] px-4 py-2 rounded hover:bg-[#d71466] hover:text-white transition"
+              >
+                Preview Storefront →
+              </Link>
+            )}
+          </div>
         </div>
 
         {!isApproved && (

@@ -21,6 +21,15 @@ import { CollectionPager } from "@/components/CollectionPager";
 import { ConversationMessages } from "@/components/ConversationMessages";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
+type LeadStage = "new_inquiry" | "contacted" | "quote_sent" | "deal_won" | "deal_lost";
+const LEAD_STAGE_LABELS: Record<LeadStage, string> = {
+  new_inquiry: "New Inquiry",
+  contacted: "Contacted",
+  quote_sent: "Quote / Details Sent",
+  deal_won: "Deal Won",
+  deal_lost: "Deal Lost / Closed",
+};
+
 function formatRelativeTime(value: Date | string | null) {
   if (!value) return "No messages yet";
   const seconds = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000));
@@ -75,8 +84,7 @@ export default function VendorPortal() {
   const [logoImages, setLogoImages] = useState<string[]>([]);
   const [coverImages, setCoverImages] = useState<string[]>([]);
   const [replyText, setReplyText] = useState<Record<number, string>>({});
-  const [leadNotes, setLeadNotes] = useState<Record<number, string>>({});
-  const [followUpDates, setFollowUpDates] = useState<Record<number, string>>({});
+  const [leadStageDraft, setLeadStageDraft] = useState<Record<number, string>>({});
   const [phone, setPhone] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [imessage, setImessage] = useState("");
@@ -150,10 +158,12 @@ export default function VendorPortal() {
   }, [profile]);
 
   const archiveListingMutation = trpc.vendor.archiveListing.useMutation({
+    meta: { successToast: "Listing archived" },
     onSuccess: () => { setArchiveTarget(null); utils.vendor.listings.invalidate(); utils.vendor.tabSummary.invalidate(); },
   });
 
   const replyMutation = trpc.vendor.replyInquiry.useMutation({
+    meta: { successToast: "Reply sent" },
     onSuccess: (_, vars) => {
       setReplyText(prev => ({ ...prev, [vars.inquiryId]: "" }));
       utils.vendor.inquiries.invalidate();
@@ -162,22 +172,37 @@ export default function VendorPortal() {
     },
   });
   const markInquiryRead = trpc.vendor.markInquiryRead.useMutation({
+    meta: { errorToast: "Couldn't mark conversation as read" },
     onSuccess: () => { utils.vendor.inquiries.invalidate(); utils.vendor.tabSummary.invalidate(); utils.buyer.messages.invalidate(); },
   });
   const closeInquiryMutation = trpc.vendor.closeInquiry.useMutation({
+    meta: { successToast: "Conversation marked resolved" },
     onSuccess: () => utils.vendor.inquiries.invalidate(),
   });
   const reopenInquiryMutation = trpc.vendor.reopenInquiry.useMutation({
+    meta: { successToast: "Conversation reopened" },
     onSuccess: () => utils.vendor.inquiries.invalidate(),
   });
   const archiveInquiryMutation = trpc.vendor.archiveInquiry.useMutation({
+    meta: { successToast: "Conversation archived" },
     onSuccess: () => utils.vendor.inquiries.invalidate(),
   });
   const unarchiveInquiryMutation = trpc.vendor.unarchiveInquiry.useMutation({
+    meta: { successToast: "Conversation restored to inbox" },
     onSuccess: () => utils.vendor.inquiries.invalidate(),
   });
   const updateLeadStageMutation = trpc.vendor.updateLeadStage.useMutation({
-    onSuccess: () => utils.vendor.inquiries.invalidate(),
+    onSuccess: (_, vars) => {
+      toast.success("Lead stage updated", { description: `Now marked as “${LEAD_STAGE_LABELS[vars.stage]}”.` });
+      setLeadStageDraft(prev => {
+        const next = { ...prev };
+        delete next[vars.inquiryId];
+        return next;
+      });
+      utils.vendor.inquiries.invalidate();
+      utils.vendor.leadFunnel.invalidate();
+    },
+    onError: error => toast.error("Couldn't update lead stage", { description: error.message }),
   });
   const [reportingInquiry, setReportingInquiry] = useState<{ id: number; name: string } | null>(null);
   const reportConversationMutation = trpc.vendor.reportConversation.useMutation({
@@ -193,12 +218,14 @@ export default function VendorPortal() {
   });
 
   const saveProfileMutation = trpc.vendor.saveProfile.useMutation({
+    meta: { successToast: "Store settings saved", errorToast: false },
     onSuccess: () => utils.vendor.getProfile.invalidate(),
   });
   const saveStoreMedia = trpc.vendor.saveStorefrontMedia.useMutation({
+    meta: { successToast: "Storefront images saved", errorToast: false },
     onSuccess: () => utils.vendor.getProfile.invalidate(),
   });
-  const cleanupImages = trpc.vendor.cleanupImages.useMutation();
+  const cleanupImages = trpc.vendor.cleanupImages.useMutation({ meta: { errorToast: false } });
 
   if (!isAuthenticated) {
     return (
@@ -526,88 +553,47 @@ export default function VendorPortal() {
 
                   {inq.moderatorSuspendedAt && <p role="status" className="p-3 border border-amber-300 bg-amber-50 text-sm">A moderator has restricted this conversation. Replies and state changes are disabled. Contact support for help.</p>}
                   <fieldset disabled={Boolean(inq.moderatorSuspendedAt)} className="disabled:opacity-60">
-                  {/* Vendor Lead Stage & Private Notes (Protected - Never Exposed to Buyers) */}
-                  <div className="my-4 p-4 bg-[#faf6f0] border border-[#eee8df] rounded space-y-3">
-                    <div className="flex flex-wrap justify-between items-center gap-2">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#68635c] block">
-                          Lead Stage (Vendor Only)
-                        </span>
-                        <select
-                          value={inq.leadStage || "new_inquiry"}
-                          onChange={e =>
-                            updateLeadStageMutation.mutate({
-                              inquiryId: inq.id,
-                              stage: e.target.value as any,
-                              notes: leadNotes[inq.id] !== undefined ? leadNotes[inq.id] : (inq.vendorPrivateNotes || undefined),
-                            })
-                          }
-                          disabled={updateLeadStageMutation.isPending}
-                          className="text-xs font-serif border border-[#d9d0c4] rounded px-2.5 py-1 bg-white mt-1"
-                        >
-                          <option value="new_inquiry">New Inquiry</option>
-                          <option value="contacted">Contacted</option>
-                          <option value="quote_sent">Quote / Details Sent</option>
-                          <option value="deal_won">Deal Won (Success)</option>
-                          <option value="deal_lost">Deal Lost / Closed</option>
-                        </select>
-                      </div>
-                      {inq.leadStage === "deal_won" && (
-                        <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded">
-                          ★ Deal Won
-                        </span>
-                      )}
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#68635c] block">
-                          Follow-up Date
-                        </span>
-                        <input
-                          type="date"
-                          value={followUpDates[inq.id] || (inq.followUpDate ? new Date(inq.followUpDate).toISOString().slice(0, 10) : "")}
-                          onChange={e => {
-                            const val = e.target.value;
-                            setFollowUpDates(prev => ({ ...prev, [inq.id]: val }));
-                            if (val) {
-                              updateLeadStageMutation.mutate({
-                                inquiryId: inq.id,
-                                stage: (inq.leadStage as any) || "new_inquiry",
-                                followUpDate: new Date(val),
-                              });
-                            }
-                          }}
-                          className="text-xs border border-[#d9d0c4] rounded px-2.5 py-1 bg-white mt-1"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-[#68635c] block mb-1">
-                        Private Vendor Notes (Buyers never see this)
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={leadNotes[inq.id] !== undefined ? leadNotes[inq.id] : (inq.vendorPrivateNotes || "")}
-                          onChange={e => setLeadNotes(prev => ({ ...prev, [inq.id]: e.target.value }))}
-                          placeholder="e.g. Buyer asked for custom dimensions, offered $120..."
-                          className="flex-1 text-xs border border-[#d9d0c4] rounded px-3 py-1.5 bg-white font-serif"
-                        />
+                  {/* Vendor-only lead stage (never exposed to buyers) */}
+                  {(() => {
+                    const savedStage = inq.leadStage || "new_inquiry";
+                    const selectedStage = leadStageDraft[inq.id] ?? savedStage;
+                    const dirty = selectedStage !== savedStage;
+                    const saving = updateLeadStageMutation.isPending && updateLeadStageMutation.variables?.inquiryId === inq.id;
+                    return (
+                      <div className="my-4 p-4 bg-[#faf6f0] border border-[#eee8df] rounded flex flex-wrap items-end gap-3">
+                        <label className="block">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#68635c] block">
+                            Lead stage <span className="font-normal normal-case tracking-normal">(only you can see this)</span>
+                          </span>
+                          <select
+                            value={selectedStage}
+                            onChange={e => setLeadStageDraft(prev => ({ ...prev, [inq.id]: e.target.value }))}
+                            disabled={saving}
+                            className="text-sm font-serif border border-[#d9d0c4] rounded px-3 py-1.5 bg-white mt-1 min-w-[220px]"
+                          >
+                            <option value="new_inquiry">New Inquiry</option>
+                            <option value="contacted">Contacted</option>
+                            <option value="quote_sent">Quote / Details Sent</option>
+                            <option value="deal_won">Deal Won (Success)</option>
+                            <option value="deal_lost">Deal Lost / Closed</option>
+                          </select>
+                        </label>
                         <button
                           type="button"
-                          onClick={() =>
-                            updateLeadStageMutation.mutate({
-                              inquiryId: inq.id,
-                              stage: (inq.leadStage as any) || "new_inquiry",
-                              notes: leadNotes[inq.id] || "",
-                            })
-                          }
-                          disabled={updateLeadStageMutation.isPending}
-                          className="text-[11px] font-bold uppercase tracking-wider text-[#0a0a0a] border border-[#d9d0c4] px-3 py-1.5 rounded hover:bg-white"
+                          onClick={() => updateLeadStageMutation.mutate({ inquiryId: inq.id, stage: selectedStage as LeadStage })}
+                          disabled={!dirty || saving}
+                          className="text-[11px] font-bold uppercase tracking-wider px-4 py-2 rounded border border-[#0a0a0a] bg-[#0a0a0a] text-white hover:opacity-90 disabled:bg-transparent disabled:text-[#b8b0a5] disabled:border-[#d9d0c4]"
                         >
-                          Save Note
+                          {saving ? "Saving…" : dirty ? "Save stage" : "Saved"}
                         </button>
+                        {savedStage === "deal_won" && (
+                          <span className="ml-auto text-xs font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded">
+                            ★ Deal Won
+                          </span>
+                        )}
                       </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {inq.status === "open" && (
                     <div className="space-y-3">

@@ -51,6 +51,7 @@ export function SavedSearchesCenter() {
   }
 
   const createMutation = trpc.buyer.createSavedSearch.useMutation({
+    meta: { successToast: "Saved search created", errorToast: false },
     onSuccess: () => {
       utils.buyer.savedSearches.invalidate();
       setNewName("");
@@ -64,10 +65,12 @@ export function SavedSearchesCenter() {
   });
 
   const updateMutation = trpc.buyer.updateSavedSearch.useMutation({
+    meta: { successToast: "Saved search updated", errorToast: false },
     onSuccess: () => utils.buyer.savedSearches.invalidate(),
   });
 
   const deleteMutation = trpc.buyer.deleteSavedSearch.useMutation({
+    meta: { successToast: "Saved search deleted", errorToast: false },
     onSuccess: () => utils.buyer.savedSearches.invalidate(),
   });
 

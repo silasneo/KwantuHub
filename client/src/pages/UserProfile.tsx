@@ -27,10 +27,10 @@ export default function UserProfile() {
     setLastName(user.lastName || parts.slice(1).join(" ") || "");
     initialized.current = user.id;
   }, [user]);
-  const update = trpc.auth.updateProfile.useMutation({ onSuccess: () => {
+  const update = trpc.auth.updateProfile.useMutation({ meta: { successToast: "Profile saved", errorToast: false }, onSuccess: () => {
     setMessage("Profile saved."); utils.auth.me.invalidate();
   } });
-  const upload = trpc.auth.uploadAvatar.useMutation({ onSuccess: () => {
+  const upload = trpc.auth.uploadAvatar.useMutation({ meta: { successToast: "Avatar updated", errorToast: false }, onSuccess: () => {
     setMessage("Avatar updated."); utils.auth.me.invalidate();
   } });
   const signInAgain = () => { utils.auth.me.setData(undefined, null); utils.invalidate(); navigate("/login"); };

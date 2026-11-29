@@ -36,6 +36,7 @@ export function HeroSlideSettings() {
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const save = trpc.admin.saveHeroSlide.useMutation({
+    meta: { successToast: "Hero slide saved", errorToast: false },
     onSuccess: result => {
       setId(result.id);
       setRevision(undefined);

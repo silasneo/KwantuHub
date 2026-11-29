@@ -4,6 +4,7 @@ import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
+import { handleMutationFeedback } from "./lib/mutationFeedback";
 import "./index.css";
 
 const queryClient = new QueryClient();
@@ -18,6 +19,7 @@ queryClient.getQueryCache().subscribe(event => {
 });
 
 queryClient.getMutationCache().subscribe(event => {
+  handleMutationFeedback(event);
   if (event.type === "updated" && event.action.type === "error") {
     const error = event.mutation.state.error;
     if (error instanceof TRPCClientError) {

@@ -23,12 +23,14 @@ export function NotificationCenter({ mode = "popover" }: NotificationCenterProps
     { refetchInterval: 30_000 }
   );
   const markRead = trpc.notifications.markRead.useMutation({
+    meta: { errorToast: "Couldn't mark notification as read" },
     onSuccess: () => {
       utils.notifications.list.invalidate();
       utils.notifications.unreadCount.invalidate();
     },
   });
   const markAllRead = trpc.notifications.markAllRead.useMutation({
+    meta: { successToast: "All notifications marked as read" },
     onSuccess: () => {
       utils.notifications.list.invalidate();
       utils.notifications.unreadCount.invalidate();

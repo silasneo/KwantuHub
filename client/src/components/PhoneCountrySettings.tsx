@@ -6,6 +6,7 @@ export function PhoneCountrySettings() {
   const [country, setCountry] = useState("");
   const utils = trpc.useUtils();
   const save = trpc.admin.setPhoneCountry.useMutation({
+    meta: { successToast: "Country settings saved", errorToast: false },
     onSuccess: async () => {
       setCountry("");
       await utils.admin.phoneCountries.invalidate();

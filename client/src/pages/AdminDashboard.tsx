@@ -123,6 +123,7 @@ export default function AdminDashboard() {
     enabled: adminEnabled && activeTab === "analytics",
   });
   const exportReport = trpc.admin.exportReport.useMutation({
+    meta: { successToast: "Report downloaded" },
     onSuccess: result => {
       const url = URL.createObjectURL(new Blob([result.csv], { type: "text/csv;charset=utf-8" }));
       const link = document.createElement("a");
@@ -174,18 +175,21 @@ export default function AdminDashboard() {
     enabled: adminEnabled && activeTab === "notifications",
   });
   const setEmailDeliveryPausedMutation = trpc.admin.setEmailDeliveryPaused.useMutation({
+    meta: { successToast: "Email delivery setting updated" },
     onSuccess: () => {
       utils.admin.emailDeliveryPause.invalidate();
       utils.admin.notificationDeliverySummary.invalidate();
     },
   });
   const requeueOutboxMutation = trpc.admin.requeueNotificationOutbox.useMutation({
+    meta: { successToast: "Outbox requeued" },
     onSuccess: () => {
       utils.admin.notificationDeliverySummary.invalidate();
       utils.admin.notificationDeliveries.invalidate();
     },
   });
   const releaseSuppressionMutation = trpc.admin.releaseNotificationSuppression.useMutation({
+    meta: { successToast: "Suppression released" },
     onSuccess: () => {
       utils.admin.notificationSuppressions.invalidate();
       utils.admin.notificationDeliverySummary.invalidate();
@@ -200,6 +204,7 @@ export default function AdminDashboard() {
     enabled: adminEnabled && activeTab === "verification",
   });
   const reviewVerificationMutation = trpc.admin.reviewVerificationSession.useMutation({
+    meta: { successToast: "Verification decision saved" },
     onSuccess: () => {
       utils.admin.verificationSessions.invalidate();
       utils.admin.pendingVendors.invalidate();
@@ -209,32 +214,40 @@ export default function AdminDashboard() {
     enabled: adminEnabled && activeTab === "verification",
   });
   const evidenceHoldMutation = trpc.admin.setEvidenceLegalHold.useMutation({
+    meta: { successToast: "Legal hold updated", errorToast: false },
     onSuccess: () => { utils.admin.verificationSessions.invalidate(); utils.admin.evidenceRetentionStatus.invalidate(); },
   });
 
   const decideMutation = trpc.admin.decideVendor.useMutation({
+    meta: { successToast: "Vendor decision saved", errorToast: false },
     onSuccess: () => utils.admin.pendingVendors.invalidate(),
   });
-  const resetAccountMutation = trpc.admin.requestAccountReset.useMutation();
+  const resetAccountMutation = trpc.admin.requestAccountReset.useMutation({ meta: { successToast: "Account reset requested", errorToast: false } });
   const escalateAccountMutation = trpc.admin.escalateAccount.useMutation({
+    meta: { successToast: "Account escalated" },
     onSuccess: () => {
       utils.admin.users.invalidate();
       utils.admin.moderation.invalidate();
     },
   });
   const updateListingMutation = trpc.admin.updateListingStatus.useMutation({
+    meta: { successToast: "Listing status updated" },
     onSuccess: () => utils.admin.listings.invalidate(),
   });
   const updateDisputeMutation = trpc.admin.updateDispute.useMutation({
+    meta: { successToast: "Dispute updated" },
     onSuccess: () => utils.admin.disputes.invalidate(),
   });
   const updateConversationReportMutation = trpc.admin.updateConversationReport.useMutation({
+    meta: { successToast: "Report status updated" },
     onSuccess: () => utils.admin.conversationReports.invalidate(),
   });
   const moderateMessageMutation = trpc.admin.moderateMessage.useMutation({
+    meta: { successToast: "Message moderation saved" },
     onSuccess: () => utils.admin.conversationMessages.invalidate(),
   });
   const saveCategoryMutation = trpc.admin.saveCategory.useMutation({
+    meta: { successToast: "Category saved" },
     onSuccess: () => {
       utils.admin.categories.invalidate();
       utils.categories.list.invalidate();
@@ -245,15 +258,19 @@ export default function AdminDashboard() {
     },
   });
   const uploadCategoryImage = trpc.admin.uploadHeroImage.useMutation({
+    meta: { successToast: "Image uploaded" },
     onSuccess: result => setCategoryImage(result.url),
   });
   const removeCategory = trpc.admin.removeCategory.useMutation({
+    meta: { successToast: "Category removed" },
     onSuccess: () => { utils.admin.categories.invalidate(); utils.categories.list.invalidate(); utils.admin.listings.invalidate(); },
   });
   const flagMutation = trpc.admin.setFeatureFlag.useMutation({
+    meta: { successToast: "Feature flag updated" },
     onSuccess: () => utils.admin.featureFlags.invalidate(),
   });
   const retryDeliveryMutation = trpc.admin.retryNotificationDelivery.useMutation({
+    meta: { successToast: "Delivery retry queued" },
     onSuccess: () => {
       utils.admin.notificationDeliveries.invalidate();
       utils.admin.notificationDeliverySummary.invalidate();

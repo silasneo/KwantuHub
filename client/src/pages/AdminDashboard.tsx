@@ -9,6 +9,9 @@ import { PortalRequestStatus } from "@/components/PortalRequestStatus";
 import { HeroSlideSettings } from "@/components/HeroSlideSettings";
 import { AdminListingEditor } from "@/components/AdminListingEditor";
 import { AdminShell, type AdminNavGroup } from "@/components/AdminShell";
+import { usePrompt, useConfirm } from "@/components/PromptDialog";
+import { ReviewReplyComposer, ReviewStatusBadge, ReviewThread } from "@/components/ReviewThread";
+import { toast } from "sonner";
 import {
   BarChart3, Bell, Flag, Image as ImageIcon, LayoutDashboard, MailCheck, Package, Scale,
   ShieldCheck, Smartphone, Star, Store, Tags, ToggleRight, Users,
@@ -34,6 +37,8 @@ type ListingStatus = "draft" | "pending" | "approved" | "rejected" | "published"
 export default function AdminDashboard() {
   const { user, isAuthenticated } = useAuth();
   const utils = trpc.useUtils();
+  const ask = usePrompt();
+  const confirmAction = useConfirm();
   const { activeTab, setActiveTab, inquiryId } = useDashboardTab<AdminTab | "site-content">(["overview", "analytics", "vendors", "verification", "users", "listings", "reviews", "disputes", "reports", "categories", "flags", "sms-countries", "email-policy", "notifications", "site-content"], "overview");
   const [directoryQuery, setDirectoryQuery] = useState("");
   const [directoryPage, setDirectoryPage] = useState(1);
@@ -87,7 +92,23 @@ export default function AdminDashboard() {
     enabled: adminEnabled && activeTab === "reviews",
   });
   const updateReviewStatusMutation = trpc.admin.updateReviewStatus.useMutation({
-    onSuccess: () => utils.admin.reviews.invalidate(),
+    onSuccess: (_, vars) => {
+      toast.success(vars.status === "approved" ? "Review approved and published" : "Review dismissed — buyer notified");
+      utils.admin.reviews.invalidate();
+    },
+    onError: error => toast.error(error.message),
+  });
+  const reviewProofUrlMutation = trpc.admin.reviewProofUrl.useMutation({
+    onSuccess: ({ url }) => { window.location.href = url; },
+    onError: error => toast.error(error.message),
+  });
+  const resolveReviewMutation = trpc.admin.resolveReview.useMutation({
+    onSuccess: () => { toast.success("Resolution posted"); utils.admin.reviews.invalidate(); },
+    onError: error => toast.error(error.message),
+  });
+  const setReviewReplyHiddenMutation = trpc.admin.setReviewReplyHidden.useMutation({
+    onSuccess: (_, vars) => { toast.success(vars.hidden ? "Reply hidden" : "Reply restored"); utils.admin.reviews.invalidate(); },
+    onError: error => toast.error(error.message),
   });
   const { data: categories, error: categoriesError } = trpc.admin.categories.useQuery(undefined, {
     enabled: adminEnabled && (activeTab === "categories" || activeTab === "analytics" || activeTab === "listings"),
@@ -490,8 +511,8 @@ export default function AdminDashboard() {
                   <div className="flex gap-3">
                     <button
                       type="button"
-                      onClick={() => {
-                        const reason = window.prompt("Reason for re-enabling this vendor:");
+                      onClick={async () => {
+                        const reason = await ask({ title: "Re-enable vendor", label: "Reason for re-enabling this vendor" });
                         if (reason) decideMutation.mutate({ vendorId: vendor.id, status: "approved", reason });
                       }}
                       disabled={decideMutation.isPending || vendor.approvalStatus === "approved"}
@@ -501,8 +522,8 @@ export default function AdminDashboard() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const reason = window.prompt("Reason for suspending this vendor:");
+                      onClick={async () => {
+                        const reason = await ask({ title: "Suspend vendor", label: "Reason for suspending this vendor", tone: "danger", confirmLabel: "Suspend" });
                         if (reason) decideMutation.mutate({ vendorId: vendor.id, status: "suspended", reason });
                       }}
                       disabled={decideMutation.isPending}
@@ -611,8 +632,8 @@ export default function AdminDashboard() {
                       <p className="text-xs font-bold capitalize">{checkType}: {decisions.find(decision => decision.checkType === checkType)?.outcome || "Undecided"}</p>
                       <button
                         type="button"
-                        onClick={() => {
-                          const notes = window.prompt("Record what each requested check and its documents establish:");
+                        onClick={async () => {
+                          const notes = await ask({ title: "Approve check", label: "Record what each requested check and its documents establish", confirmLabel: "Approve" });
                           if (!notes?.trim()) return;
                           reviewVerificationMutation.mutate({
                             sessionId: session.id,
@@ -630,8 +651,8 @@ export default function AdminDashboard() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          const reason = window.prompt("Reason for declining (shown to the vendor):");
+                        onClick={async () => {
+                          const reason = await ask({ title: "Decline check", label: "Reason for declining (shown to the vendor)", tone: "danger", confirmLabel: "Decline" });
                           if (!reason?.trim()) return;
                           reviewVerificationMutation.mutate({
                             sessionId: session.id,
@@ -674,8 +695,8 @@ export default function AdminDashboard() {
                           {item.evidenceType.replace(/_/g, " ")} — evidence retention expired; download unavailable.
                         </p>}
                         <p className="text-xs">{item.legalHoldAt ? `Legal hold: ${item.legalHoldReason}` : "No legal hold"}</p>
-                        <button className="text-xs underline" disabled={evidenceHoldMutation.isPending} onClick={() => {
-                          const reason = window.prompt(item.legalHoldAt ? "Reason for releasing legal hold:" : "Reason for legal hold:");
+                        <button className="text-xs underline" disabled={evidenceHoldMutation.isPending} onClick={async () => {
+                          const reason = await ask({ title: item.legalHoldAt ? "Release legal hold" : "Set legal hold", label: item.legalHoldAt ? "Reason for releasing legal hold" : "Reason for legal hold" });
                           if (reason?.trim()) evidenceHoldMutation.mutate({ evidenceId: item.id, held: !item.legalHoldAt, reason });
                         }}>{item.legalHoldAt ? "Release legal hold" : "Set legal hold"}</button>
                         </div>
@@ -716,13 +737,13 @@ export default function AdminDashboard() {
                     </details>
                   </div>
                   <button type="button" className="text-xs underline" disabled={resetAccountMutation.isPending || account.status !== "active"}
-                    onClick={() => { if (window.confirm(`Send a password recovery link to ${account.email}?`)) resetAccountMutation.mutate({ userId: account.id }); }}>
+                    onClick={async () => { if (await confirmAction({ title: "Send recovery link", description: `Send a password recovery link to ${account.email}?`, confirmLabel: "Send link" })) resetAccountMutation.mutate({ userId: account.id }); }}>
                     Send recovery link
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const reason = window.prompt("Reason for this account escalation:");
+                    onClick={async () => {
+                      const reason = await ask({ title: account.status === "active" ? "Suspend account" : "Reactivate account", label: "Reason for this account escalation", tone: account.status === "active" ? "danger" : "default" });
                       if (reason?.trim()) {
                         escalateAccountMutation.mutate({
                           userId: account.id,
@@ -776,13 +797,14 @@ export default function AdminDashboard() {
                 <select
                   aria-label={`Status for ${listing.title}`}
                   value={listing.status}
-                  onChange={event => {
-                    const reason = window.prompt("Reason for changing listing status:");
+                  onChange={async event => {
+                    const nextStatus = event.target.value;
+                    const reason = await ask({ title: "Change listing status", description: `Set "${listing.title}" to ${nextStatus}.`, label: "Reason for changing listing status" });
                     if (!reason?.trim()) return;
                     updateListingMutation.mutate({
                       listingId: listing.id,
                       reason: reason.trim(),
-                      status: event.target.value as
+                      status: nextStatus as
                         | "draft"
                         | "pending"
                         | "approved"
@@ -826,72 +848,107 @@ export default function AdminDashboard() {
                 No buyer reviews submitted yet.
               </div>
             ) : (
-              adminReviews?.map(({ review, listing, buyer, integrity }) => (
+              adminReviews?.map(({ review, listing, buyer, integrity, replies }) => (
                 <div
                   key={review.id}
                   className={`p-5 rounded border ${
                     integrity?.isSuspicious
                       ? "bg-[#fffbf0] border-amber-300"
                       : "bg-white border-[#d9d0c4]"
-                  } space-y-3`}
+                  } space-y-4`}
                 >
                   <div className="flex flex-wrap justify-between items-start gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <strong className="font-serif text-lg text-[#0a0a0a]">
-                          ★ {review.rating}/5 on {listing.title}
-                        </strong>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="font-serif text-lg text-[#0a0a0a]">{listing.title}</strong>
+                        <ReviewStatusBadge status={review.status} />
                         {integrity?.isSuspicious && (
                           <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded">
                             Flagged for Review
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#68635c] mt-0.5 font-serif">
-                        By {buyer.name || buyer.email} · Status: <strong>{review.status}</strong>
+                      <p className="text-xs text-[#68635c] mt-1 font-serif">
+                        By {buyer.name || buyer.email}
+                        {review.resubmissionCount > 0 && ` · Resubmitted ${review.resubmissionCount}×`}
                       </p>
                     </div>
+                    {review.hasProof ? (
+                      <button type="button" disabled={reviewProofUrlMutation.isPending}
+                        onClick={() => reviewProofUrlMutation.mutate({ reviewId: review.id })}
+                        className="text-[11px] font-bold uppercase tracking-wider border border-[#d9d0c4] bg-white rounded px-3 py-2 hover:border-[#d71466] hover:text-[#d71466] disabled:opacity-50">
+                        🔒 Download proof of transaction
+                      </button>
+                    ) : <span className="text-[11px] text-[#a39b90] font-serif">No proof attached</span>}
                   </div>
-                  {review.comment && (
-                    <p className="text-sm font-serif text-[#0a0a0a] bg-[#faf6f0] p-3 rounded border border-[#eee8df]">
-                      "{review.comment}"
+                  {review.status === "rejected" && review.moderationReason && (
+                    <p className="text-xs font-serif bg-[#fff7f6] border border-[#f5c2c0] rounded p-3">
+                      <strong className="text-[#b42318]">Dismissal reason sent to buyer:</strong> {review.moderationReason}
                     </p>
                   )}
+                  <ReviewThread
+                    review={review}
+                    authorName={buyer.name || buyer.email || "Buyer"}
+                    replies={replies}
+                    renderReplyActions={reply => (
+                      <button type="button" disabled={setReviewReplyHiddenMutation.isPending}
+                        onClick={async () => {
+                          const hide = !reply.hiddenAt;
+                          const reason = await ask({
+                            title: hide ? "Hide reply" : "Restore reply",
+                            description: hide ? "The reply will be removed from the public listing and portals." : "The reply will be visible again.",
+                            label: "Reason", minLength: 5, tone: hide ? "danger" : "default", confirmLabel: hide ? "Hide" : "Restore",
+                          });
+                          if (reason) setReviewReplyHiddenMutation.mutate({ replyId: reply.id, hidden: hide, reason });
+                        }}
+                        className="mt-2 text-[10px] font-bold uppercase tracking-wider text-[#68635c] hover:text-[#b42318]">
+                        {reply.hiddenAt ? "Restore reply" : "Hide reply"}
+                      </button>
+                    )}
+                    footer={review.status === "approved" && (
+                      <ReviewReplyComposer
+                        actor="admin"
+                        replies={replies}
+                        pending={resolveReviewMutation.isPending}
+                        onSubmit={(body, reset) => resolveReviewMutation.mutate({ reviewId: review.id, body }, { onSuccess: reset })}
+                      />
+                    )}
+                  />
                   {integrity?.flags?.length ? (
                     <div className="text-xs text-amber-800 font-serif">
                       <strong>Signals:</strong> {integrity.flags.join(", ")}
                     </div>
                   ) : null}
-                  <div className="flex items-center gap-3 pt-1 border-t border-[#eee8df]">
+                  <div className="flex items-center gap-4 pt-3 border-t border-[#eee8df]">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#68635c]">
-                      Action:
+                      Moderation:
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        updateReviewStatusMutation.mutate({
-                          reviewId: review.id,
-                          status: "approved",
-                        })
-                      }
+                      onClick={() => updateReviewStatusMutation.mutate({ reviewId: review.id, status: "approved" })}
                       disabled={updateReviewStatusMutation.isPending || review.status === "approved"}
                       className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 hover:underline disabled:opacity-40"
                     >
-                      Approve
+                      Approve & publish
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        updateReviewStatusMutation.mutate({
-                          reviewId: review.id,
-                          status: "rejected",
-                          reason: "Flagged by integrity heuristic / administrative decision",
-                        })
-                      }
+                      onClick={async () => {
+                        const reason = await ask({
+                          title: "Dismiss review",
+                          description: "The buyer is notified with this reason and can edit and resubmit (up to 2 times). Dismissed reviews never appear publicly.",
+                          label: "Reason and guidance for the buyer",
+                          placeholder: "e.g. The review mentions personal contact details. Please remove them and resubmit.",
+                          minLength: 5,
+                          tone: "danger",
+                          confirmLabel: "Dismiss review",
+                        });
+                        if (reason) updateReviewStatusMutation.mutate({ reviewId: review.id, status: "rejected", reason });
+                      }}
                       disabled={updateReviewStatusMutation.isPending || review.status === "rejected"}
                       className="text-[11px] font-bold uppercase tracking-wider text-red-700 hover:underline disabled:opacity-40"
                     >
-                      Dismiss / Reject
+                      Dismiss…
                     </button>
                   </div>
                 </div>
@@ -1011,10 +1068,13 @@ export default function AdminDashboard() {
                         <button
                           key={status}
                           type="button"
-                          onClick={() => {
-                            const resolutionNote = window.prompt(`Resolution note for ${status} report:`) || undefined;
-                            const suspendConversation = status === "actioned" && window.confirm("Restrict this conversation for both participants? Only a moderator can restore it.");
-                            const disputeValue = window.prompt("Optional existing dispute ID to link:");
+                          onClick={async () => {
+                            const note = await ask({ title: `Mark report ${status}`, label: "Resolution note", minLength: 0, confirmLabel: "Continue" });
+                            if (note === null) return;
+                            const resolutionNote = note || undefined;
+                            const suspendConversation = status === "actioned" && await confirmAction({ title: "Restrict conversation?", description: "Restrict this conversation for both participants? Only a moderator can restore it.", confirmLabel: "Restrict", tone: "danger" });
+                            const disputeValue = await ask({ title: "Link a dispute", label: "Existing dispute ID", minLength: 0, multiline: false, placeholder: "e.g. 42", confirmLabel: "Save" });
+                            if (disputeValue === null) return;
                             updateConversationReportMutation.mutate({
                               reportId: report.id,
                               status,
@@ -1034,8 +1094,8 @@ export default function AdminDashboard() {
                   {inquiry.moderatorSuspendedAt && <div className="border border-amber-300 bg-amber-50 p-3 text-sm">
                     <p>Conversation restricted by a moderator. Participant archive/unarchive cannot remove this restriction.</p>
                     <button type="button" className="underline" disabled={updateConversationReportMutation.isPending}
-                      onClick={() => {
-                        const resolutionNote = window.prompt("Reason for restoring this conversation:");
+                      onClick={async () => {
+                        const resolutionNote = await ask({ title: "Restore conversation", label: "Reason for restoring this conversation" });
                         if (!resolutionNote?.trim()) return;
                         updateConversationReportMutation.mutate({ reportId: report.id, status: report.status === "open" ? "reviewed" : report.status, resumeConversation: true, resolutionNote: resolutionNote.trim() });
                       }}>Restore conversation access</button>
@@ -1175,8 +1235,8 @@ export default function AdminDashboard() {
                     <button className="text-sm underline mr-3" onClick={() => {
                       setEditingCategoryId(category.id); setNewCategoryName(category.name); setNewCategorySlug(category.slug); setCategoryOrder(category.sortOrder); setCategoryImage(category.imageUrl ?? null); setCategoryImageError("");
                     }}>Edit name / slug / order / image</button>
-                    <button className="text-sm underline text-red-700" disabled={removeCategory.isPending} onClick={() => {
-                      const reason = window.prompt(mergeTargetId ? `Merge ${category.name} into the selected target and remove its old URL? Enter reason:` : `Delete unused category ${category.name}? Enter reason:`);
+                    <button className="text-sm underline text-red-700" disabled={removeCategory.isPending} onClick={async () => {
+                      const reason = await ask({ title: mergeTargetId ? `Merge ${category.name}` : `Delete ${category.name}`, description: mergeTargetId ? "Merge into the selected target and remove its old URL." : "Delete this unused category.", label: "Reason", tone: "danger" });
                       if (reason?.trim()) removeCategory.mutate({ categoryId: category.id, mergeIntoId: mergeTargetId ? Number(mergeTargetId) : undefined, reason });
                     }}>{mergeTargetId ? "Merge into target" : "Delete if unused"}</button>
                   </div>
@@ -1210,11 +1270,13 @@ export default function AdminDashboard() {
                 <h2 className="font-serif text-3xl font-bold text-[#0a0a0a]">Notification health</h2>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     const currentlyPaused = emailPauseStatus?.paused === true;
-                    const reason = window.prompt(
-                      currentlyPaused ? "Reason for resuming email delivery:" : "Reason for pausing transactional email delivery:"
-                    );
+                    const reason = await ask({
+                      title: currentlyPaused ? "Resume email delivery" : "Pause email delivery",
+                      label: currentlyPaused ? "Reason for resuming email delivery" : "Reason for pausing transactional email delivery",
+                      tone: currentlyPaused ? "default" : "danger",
+                    });
                     if (reason?.trim()) {
                       setEmailDeliveryPausedMutation.mutate({ paused: !currentlyPaused, reason: reason.trim() });
                     }
@@ -1257,8 +1319,8 @@ export default function AdminDashboard() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          const releaseReason = window.prompt("Reason for releasing suppression (e.g. user updated address / provider resolved bounce):");
+                        onClick={async () => {
+                          const releaseReason = await ask({ title: "Release suppression", label: "Reason", placeholder: "e.g. user updated address / provider resolved bounce" });
                           if (releaseReason?.trim()) {
                             releaseSuppressionMutation.mutate({ suppressionId: item.id, releaseReason: releaseReason.trim() });
                           }
@@ -1288,10 +1350,10 @@ export default function AdminDashboard() {
                       <div className="space-y-2 text-xs">
                         <p>Unknown provider outcome. Check SendPulse before authorizing any resend.</p>
                         <div className="flex gap-3">
-                          {(["sent", "not_sent"] as const).map(outcome => <button key={outcome} className="underline" disabled={retryDeliveryMutation.isPending} onClick={() => {
-                            const providerMessageId = outcome === "sent" ? window.prompt("Confirmed SendPulse message ID:") : undefined;
+                          {(["sent", "not_sent"] as const).map(outcome => <button key={outcome} className="underline" disabled={retryDeliveryMutation.isPending} onClick={async () => {
+                            const providerMessageId = outcome === "sent" ? await ask({ title: "Confirm sent", label: "Confirmed SendPulse message ID", multiline: false }) : undefined;
                             if (outcome === "sent" && !providerMessageId?.trim()) return;
-                            const notes = window.prompt(outcome === "sent" ? "Record how you confirmed provider acceptance:" : "Confirm SendPulse did NOT accept this message. Record your checks before authorizing resend:");
+                            const notes = await ask({ title: outcome === "sent" ? "Confirm sent" : "Confirm not sent", label: outcome === "sent" ? "Record how you confirmed provider acceptance" : "Confirm SendPulse did NOT accept this message. Record your checks before authorizing resend" });
                             if (!notes?.trim()) return;
                             retryDeliveryMutation.mutate({ deliveryId: delivery.id, reconciliation: { outcome, notes, ...(providerMessageId ? { providerMessageId } : {}) } });
                           }}>{outcome === "sent" ? "Confirm sent (do not resend)" : "Confirm not sent and retry"}</button>)}

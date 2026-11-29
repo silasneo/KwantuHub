@@ -1,9 +1,9 @@
 import type { Express } from "express";
 import { normalizeStorageKey, storageGetObject } from "../storage";
 import { authenticateFromRequest } from "../jwtAuth";
-import { verifyEvidenceToken } from "../privateEvidence";
+import { verifyEvidenceToken, verifyReviewProofToken } from "../privateEvidence";
 import { getDb } from "../db";
-import { vendorVerificationEvidence } from "../../drizzle/schema";
+import { reviews, vendorVerificationEvidence } from "../../drizzle/schema";
 import { eq } from "drizzle-orm";
 
 export function registerStorageProxy(app: Express) {
@@ -42,6 +42,40 @@ export function registerStorageProxy(app: Express) {
       }
       console.error("[Storage] Private evidence download failed", error);
       res.status(502).send("Evidence storage unavailable. Retry later.");
+    }
+  });
+
+  app.get("/api/private/review-proof/:id", async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    const id = Number(req.params.id);
+    try {
+      const user = await authenticateFromRequest(req);
+      if (!user) { res.status(401).send("Sign in to download proof"); return; }
+      if (user.role !== "admin" || !Number.isSafeInteger(id) || id < 1 || typeof req.query.token !== "string" ||
+        !(await verifyReviewProofToken(req.query.token, id, user.id))) {
+        res.status(403).send("Proof access denied or link expired"); return;
+      }
+      const db = await getDb();
+      if (!db) { res.status(503).send("Proof service unavailable"); return; }
+      const [review] = await db.select({ path: reviews.proofStoragePath }).from(reviews).where(eq(reviews.id, id));
+      if (!review?.path || !review.path.startsWith("private/review-proof/")) { res.status(404).send("Proof not available"); return; }
+      const object = await storageGetObject(review.path);
+      if (!object.Body || !object.ContentLength) { res.status(404).send("Proof not available"); return; }
+      if (object.ContentLength > 5 * 1024 * 1024) { res.status(413).send("Proof object is too large"); return; }
+      const extension = object.ContentType === "application/pdf" ? "pdf" : "jpg";
+      res.type("application/octet-stream");
+      res.setHeader("Content-Disposition", `attachment; filename="review-${id}-proof.${extension}"`);
+      res.setHeader("Content-Length", object.ContentLength);
+      res.end(Buffer.from(await object.Body.transformToByteArray()));
+    } catch (error) {
+      if (["NoSuchKey", "NotFound"].includes((error as { name?: string }).name ?? "")) {
+        res.status(404).send("Proof not available"); return;
+      }
+      console.error("[Storage] Review proof download failed", error);
+      res.status(502).send("Proof storage unavailable. Retry later.");
     }
   });
 

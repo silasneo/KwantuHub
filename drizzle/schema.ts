@@ -386,9 +386,16 @@ export const reviews = mysqlTable("reviews", {
     .references(() => users.id, { onDelete: "cascade" }),
   rating: int("rating").notNull(),
   comment: text("comment"),
+  /** "rejected" is presented to users as "dismissed". */
   status: mysqlEnum("status", ["pending", "approved", "rejected"])
     .default("pending")
     .notNull(),
+  moderationReason: text("moderationReason"),
+  moderatedAt: timestamp("moderatedAt"),
+  resubmissionCount: int("resubmissionCount").default(0).notNull(),
+  /** Private, admin-only proof of transaction (private/review-proof/...). */
+  proofStoragePath: varchar("proofStoragePath", { length: 512 }),
+  proofMimeType: varchar("proofMimeType", { length: 64 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [
@@ -396,6 +403,24 @@ export const reviews = mysqlTable("reviews", {
   index("review_buyer_created_idx").on(table.buyerId, table.createdAt, table.id),
   index("review_vendor_status_created_idx").on(table.vendorId, table.status, table.createdAt, table.id),
   index("review_listing_status_created_idx").on(table.listingId, table.status, table.createdAt, table.id),
+]);
+
+export const reviewReplyRoles = ["vendor_response", "buyer_rebuttal", "vendor_final", "admin_resolution"] as const;
+
+/** Structured follow-ups on a review; each role may post at most once per review. */
+export const reviewReplies = mysqlTable("review_replies", {
+  id: int("id").autoincrement().primaryKey(),
+  reviewId: int("reviewId")
+    .notNull()
+    .references(() => reviews.id, { onDelete: "cascade" }),
+  authorId: int("authorId").references(() => users.id, { onDelete: "set null" }),
+  role: mysqlEnum("role", reviewReplyRoles).notNull(),
+  body: text("body").notNull(),
+  hiddenAt: timestamp("hiddenAt"),
+  hiddenReason: varchar("hiddenReason", { length: 500 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [
+  uniqueIndex("review_reply_role_unique").on(table.reviewId, table.role),
 ]);
 
 export const disputes = mysqlTable("disputes", {
@@ -702,6 +727,7 @@ export const notifications = mysqlTable(
       "account_status_changed",
       "vendor_status_changed",
       "review_moderated",
+      "review_thread_reply",
       "email_address_action_required",
       "email_delivery_alert",
       "contact_verification_otp",

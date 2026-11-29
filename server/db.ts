@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, like, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, like, or, sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   categories,
@@ -10,6 +10,7 @@ import {
   listings,
   listingViews,
   messages,
+  reviewReplies,
   reviews,
   storefronts,
   systemSettings,
@@ -503,7 +504,17 @@ export async function getListingReviews(listingId: number, input: PageInput = { 
     .innerJoin(users, eq(reviews.buyerId, users.id))
     .where(scope)
     .orderBy(desc(reviews.createdAt), desc(reviews.id)).limit(input.pageSize).offset((input.page - 1) * input.pageSize);
-  return { reviews: rows, averageRating: Number(stats.average ?? 0), reviewCount: Number(stats.total),
+  const replyRows = rows.length ? await db
+    .select({ id: reviewReplies.id, reviewId: reviewReplies.reviewId, role: reviewReplies.role, body: reviewReplies.body, createdAt: reviewReplies.createdAt })
+    .from(reviewReplies)
+    .where(and(inArray(reviewReplies.reviewId, rows.map(row => row.review.id)), isNull(reviewReplies.hiddenAt)))
+    .orderBy(asc(reviewReplies.createdAt), asc(reviewReplies.id)) : [];
+  const publicRows = rows.map(({ review, buyer }) => ({
+    review: { id: review.id, rating: review.rating, comment: review.comment, createdAt: review.createdAt },
+    buyer,
+    replies: replyRows.filter(reply => reply.reviewId === review.id).map(({ reviewId: _reviewId, ...reply }) => reply),
+  }));
+  return { reviews: publicRows, averageRating: Number(stats.average ?? 0), reviewCount: Number(stats.total),
     pagination: pagination(Number(stats.total), input) };
 }
 

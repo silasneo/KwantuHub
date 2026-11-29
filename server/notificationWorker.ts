@@ -45,6 +45,7 @@ export type NotificationEventType =
   | "ACCOUNT_STATUS_CHANGED"
   | "VENDOR_STATUS_CHANGED"
   | "REVIEW_MODERATED"
+  | "REVIEW_THREAD_REPLY"
   | "EMAIL_ADDRESS_ACTION_REQUIRED"
   | "EMAIL_DELIVERY_ALERT"
   | "CONTACT_VERIFICATION_OTP"
@@ -73,6 +74,7 @@ export function toNotificationType(eventType: NotificationEventType) {
     | "account_status_changed"
     | "vendor_status_changed"
     | "review_moderated"
+    | "review_thread_reply"
     | "email_address_action_required"
     | "email_delivery_alert"
     | "contact_verification_otp"
@@ -139,11 +141,32 @@ export function notificationCopy(event: NotificationEvent) {
       return { title: "Vendor status update", body: payload.status === "suspended"
         ? "Your vendor profile has been suspended. Contact support for assistance."
         : "Your vendor profile status has changed. Check your vendor dashboard." };
-    case "REVIEW_MODERATED":
-      return {
-        title: "Review moderation update",
-        body: "Your review status has changed.",
+    case "REVIEW_MODERATED": {
+      const listingTitle = payload.listingTitle ? ` of "${String(payload.listingTitle)}"` : "";
+      if (payload.status === "approved") {
+        return { title: "Your review is live", body: `Your review${listingTitle} was approved and is now visible to other buyers.` };
+      }
+      if (payload.status === "rejected") {
+        const left = Number(payload.resubmissionsLeft ?? 0);
+        const next = left > 0
+          ? ` You can edit and resubmit it from My reviews (${left} ${left === 1 ? "attempt" : "attempts"} left), or leave it as is.`
+          : " No further resubmissions are available for this review.";
+        const reason = String(payload.reason || "It did not meet our review guidelines.").slice(0, 300);
+        return { title: "Your review was dismissed", body: `Your review${listingTitle} was not published. Reason: ${reason}${next}`.slice(0, 500) };
+      }
+      return { title: "Review moderation update", body: "Your review status has changed." };
+    }
+    case "REVIEW_THREAD_REPLY": {
+      const listingTitle = payload.listingTitle ? ` on "${String(payload.listingTitle)}"` : "";
+      const copy: Record<string, [string, string]> = {
+        vendor_response: ["The vendor responded to your review", "You can post one counter-response."],
+        buyer_rebuttal: ["A buyer replied to your response", "You can post one final counter-response."],
+        vendor_final: ["The vendor posted a final response", "This review thread is now complete unless KwantuHub posts a resolution."],
+        admin_resolution: ["KwantuHub posted a resolution", "This review thread is now closed."],
       };
+      const [title, next] = copy[String(payload.role)] ?? ["New review thread reply", "Open your reviews to see it."];
+      return { title, body: `New activity${listingTitle}. ${next}`.slice(0, 500) };
+    }
     case "EMAIL_ADDRESS_ACTION_REQUIRED":
       return {
         title: "Your email address needs attention",

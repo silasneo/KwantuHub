@@ -3,6 +3,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { PromptDialogProvider } from "@/components/PromptDialog";
 
 import Home from "./pages/Home";
 import MarketplacePage from "./pages/Marketplace";
@@ -58,9 +59,11 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider defaultTheme="light">
         <TooltipProvider>
-          <Toaster />
-          <RouteSEO />
-          <Router />
+          <PromptDialogProvider>
+            <Toaster position="top-center" richColors closeButton />
+            <RouteSEO />
+            <Router />
+          </PromptDialogProvider>
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

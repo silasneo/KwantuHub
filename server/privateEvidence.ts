@@ -20,3 +20,18 @@ export async function verifyEvidenceToken(token: string, evidenceId: number, use
     return payload.sub === String(userId) && payload.evidenceId === evidenceId;
   } catch { return false; }
 }
+
+export async function reviewProofDownloadUrl(reviewId: number, userId: number) {
+  const token = await new SignJWT({ reviewId })
+    .setProtectedHeader({ alg: "HS256" }).setSubject(String(userId))
+    .setAudience("review-proof").setIssuedAt().setExpirationTime("5m")
+    .sign(signingKey());
+  return `/api/private/review-proof/${reviewId}?token=${encodeURIComponent(token)}`;
+}
+
+export async function verifyReviewProofToken(token: string, reviewId: number, userId: number) {
+  try {
+    const { payload } = await jwtVerify(token, signingKey(), { algorithms: ["HS256"], audience: "review-proof" });
+    return payload.sub === String(userId) && payload.reviewId === reviewId;
+  } catch { return false; }
+}

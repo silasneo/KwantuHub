@@ -42,6 +42,7 @@ import {
   disputes,
   conversationReports,
   wishlists,
+  reviewReplies,
   notificationPreferences,
   notifications,
   notificationDeliveries,
@@ -117,7 +118,8 @@ import { enqueueListingPublication } from "./savedSearchService";
 import { selectVerificationAdapter } from "./vendorVerificationAdapters";
 import { randomUUID } from "node:crypto";
 import { cleanupVendorOrphans, deleteUnreferencedMedia, encodePublicImage, lockVendor, mediaKey, uploadVendorImage, validateMedia } from "./vendorMedia";
-import { evidenceDownloadUrl } from "./privateEvidence";
+import { evidenceDownloadUrl, reviewProofDownloadUrl } from "./privateEvidence";
+import { MAX_REVIEW_RESUBMISSIONS, postReviewReply, publicReplies, reviewRepliesFor, storeReviewProof } from "./reviewThread";
 import { publicListingEligibility } from "./publicEligibility";
 import { accountSummaryColumns } from "./responseProjections";
 import { createMarketplaceInquiry, replyToMarketplaceInquiry, toggleMarketplaceWishlist, transitionMarketplaceInquiry } from "./marketplaceIntegrity";
@@ -657,6 +659,10 @@ export const appRouter = router({
           listingId: z.number().int().positive(),
           rating: z.number().int().min(1).max(5),
           comment: z.string().trim().min(2).max(2000).optional(),
+          proof: z.object({
+            filename: z.string().trim().min(1).max(255),
+            fileBase64: z.string().min(4).max(7_000_000),
+          }).optional(),
           turnstileToken: z.string().max(2048).optional(),
         })
       )
@@ -665,7 +671,9 @@ export const appRouter = router({
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         await requireVerifiedContacts(db, ctx.user.id, { email: true });
         await requireTurnstile(db, ctx.req, ctx.user.id, input.turnstileToken, "submit_review");
-        return db.transaction(async tx => {
+        const proof = input.proof ? await storeReviewProof(ctx.user.id, input.proof) : undefined;
+        try {
+        return await db.transaction(async tx => {
         await tx.select({ id: users.id }).from(users).where(eq(users.id, ctx.user.id)).for("update");
         const [listing] = await tx
           .select({ id: listings.id, vendorId: listings.vendorId, status: listings.status })
@@ -682,31 +690,103 @@ export const appRouter = router({
         if (!priorContact) throw new TRPCError({
           code: "FORBIDDEN", message: "Send this vendor an inquiry before submitting a review.",
         });
-        const existing = await tx
-          .select({ id: reviews.id })
+        const [existing] = await tx
+          .select()
           .from(reviews)
           .where(and(eq(reviews.listingId, input.listingId), eq(reviews.buyerId, ctx.user.id)))
-          .limit(1);
-        if (existing.length) {
+          .limit(1)
+          .for("update");
+        if (existing && existing.status !== "rejected") {
           throw new TRPCError({ code: "BAD_REQUEST", message: "You have already reviewed this listing" });
         }
-        const [created] = await tx.insert(reviews).values({
-          listingId: listing.id,
-          vendorId: listing.vendorId,
-          buyerId: ctx.user.id,
-          rating: input.rating,
-          comment: input.comment || null,
-          status: "pending",
-        });
+        if (existing && existing.resubmissionCount >= MAX_REVIEW_RESUBMISSIONS) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "This review can no longer be resubmitted." });
+        }
+        let reviewId: number;
+        if (existing) {
+          await tx.update(reviews).set({
+            rating: input.rating,
+            comment: input.comment || null,
+            status: "pending",
+            moderationReason: null,
+            resubmissionCount: existing.resubmissionCount + 1,
+            ...(proof ? { proofStoragePath: proof.key, proofMimeType: proof.mimeType } : {}),
+          }).where(eq(reviews.id, existing.id));
+          reviewId = existing.id;
+        } else {
+          const [created] = await tx.insert(reviews).values({
+            listingId: listing.id,
+            vendorId: listing.vendorId,
+            buyerId: ctx.user.id,
+            rating: input.rating,
+            comment: input.comment || null,
+            status: "pending",
+            proofStoragePath: proof?.key ?? null,
+            proofMimeType: proof?.mimeType ?? null,
+          });
+          reviewId = created.insertId;
+        }
         await tx.insert(analyticsEvents).values({
-          eventType: "submit_review",
+          eventType: existing ? "resubmit_review" : "submit_review",
           userId: ctx.user.id,
           vendorId: listing.vendorId,
           listingId: listing.id,
-          metadata: { rating: input.rating },
+          metadata: { rating: input.rating, proof: Boolean(proof) },
         });
-        return { reviewId: created.insertId, status: "pending" as const };
+        return { reviewId, status: "pending" as const, resubmitted: Boolean(existing) };
         });
+        } catch (error) {
+          if (proof) await storageDelete(proof.key).catch(() => undefined);
+          throw error;
+        }
+      }),
+
+    reviewEligibility: protectedProcedure
+      .input(z.object({ listingId: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const [listing] = await db.select({ vendorId: listings.vendorId, vendorUserId: vendorProfiles.userId })
+          .from(listings).innerJoin(vendorProfiles, eq(vendorProfiles.id, listings.vendorId))
+          .where(eq(listings.id, input.listingId)).limit(1);
+        if (!listing) throw new TRPCError({ code: "NOT_FOUND", message: "Listing not found" });
+        const [contact] = await db.select({ id: inquiries.id }).from(inquiries)
+          .where(and(eq(inquiries.buyerId, ctx.user.id), eq(inquiries.vendorId, listing.vendorId))).limit(1);
+        const [review] = await db.select().from(reviews)
+          .where(and(eq(reviews.listingId, input.listingId), eq(reviews.buyerId, ctx.user.id))).limit(1);
+        return {
+          isOwnListing: listing.vendorUserId === ctx.user.id,
+          emailVerified: Boolean(ctx.user.emailVerifiedAt),
+          hasInquiry: Boolean(contact),
+          review: review ? {
+            id: review.id,
+            status: review.status,
+            rating: review.rating,
+            comment: review.comment,
+            moderationReason: review.moderationReason,
+            hasProof: Boolean(review.proofStoragePath),
+            resubmissionsLeft: Math.max(0, MAX_REVIEW_RESUBMISSIONS - review.resubmissionCount),
+          } : null,
+        };
+      }),
+
+    replyToReview: protectedProcedure
+      .input(z.object({ reviewId: z.number().int().positive(), body: z.string().trim().min(2).max(2000) }))
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        await requireVerifiedContacts(db, ctx.user.id, { email: true });
+        return postReviewReply(db, { ...input, userId: ctx.user.id, actor: "buyer" });
+      }),
+
+    isSaved: protectedProcedure
+      .input(z.object({ listingId: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) return { saved: false };
+        const [row] = await db.select({ id: wishlists.id }).from(wishlists)
+          .where(and(eq(wishlists.buyerId, ctx.user.id), eq(wishlists.listingId, input.listingId))).limit(1);
+        return { saved: Boolean(row) };
       }),
 
     inquiries: protectedProcedure.input(pageInput.extend({ inquiryId: z.number().int().positive().optional() }).optional())
@@ -1124,6 +1204,16 @@ export const appRouter = router({
     reviews: protectedProcedure.input(pageInput.optional()).query(async ({ ctx, input }) => {
       return portalReviews(await portalVendorId(ctx.user.id) ?? 0, true, input ?? pageInput.parse({}));
     }),
+
+    replyToReview: protectedProcedure
+      .input(z.object({ reviewId: z.number().int().positive(), body: z.string().trim().min(2).max(2000) }))
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const vendorId = await portalVendorId(ctx.user.id);
+        if (vendorId === undefined) throw new TRPCError({ code: "FORBIDDEN", message: "Vendor profile required" });
+        return postReviewReply(db, { ...input, userId: ctx.user.id, actor: "vendor", vendorId });
+      }),
 
     saveListing: protectedProcedure
       .input(
@@ -1857,11 +1947,14 @@ export const appRouter = router({
         .innerJoin(listings, eq(reviews.listingId, listings.id))
         .innerJoin(users, eq(reviews.buyerId, users.id))
         .orderBy(desc(reviews.createdAt));
-      return allReviews.map(item => ({
+      const replies = await reviewRepliesFor(db, allReviews.map(item => item.review.id), true);
+      return allReviews.map(({ review: { proofStoragePath, ...review }, ...item }) => ({
         ...item,
+        review: { ...review, hasProof: Boolean(proofStoragePath) },
+        replies: replies.get(review.id) ?? [],
         integrity: evaluateReviewIntegrity({
-          comment: item.review.comment,
-          rating: item.review.rating,
+          comment: review.comment,
+          rating: review.rating,
           buyerReviewCountRecent: Number(item.buyerReviewCountRecent),
           sameCommentCount: Number(item.sameCommentCount),
         }),
@@ -1874,6 +1967,8 @@ export const appRouter = router({
           reviewId: z.number().int().positive(),
           status: z.enum(["approved", "rejected", "pending"]),
           reason: z.string().trim().max(1000).optional(),
+        }).refine(value => value.status !== "rejected" || (value.reason?.length ?? 0) >= 5, {
+          message: "A dismissal reason of at least 5 characters is required.", path: ["reason"],
         })
       )
       .mutation(async ({ ctx, input }) => {
@@ -1886,7 +1981,11 @@ export const appRouter = router({
         if (reviewRecord.status === input.status) return { success: true, status: input.status };
         await tx
           .update(reviews)
-          .set({ status: input.status })
+          .set({
+            status: input.status,
+            moderationReason: input.status === "rejected" ? input.reason ?? null : null,
+            moderatedAt: new Date(),
+          })
           .where(eq(reviews.id, input.reviewId));
         await tx.insert(moderationRecords).values({
           entityType: "review",
@@ -1896,7 +1995,8 @@ export const appRouter = router({
           reason: input.reason || null,
         });
 
-        if (reviewRecord && (input.status === "approved" || input.status === "rejected")) {
+        if (input.status === "approved" || input.status === "rejected") {
+          const [listingRecord] = await tx.select({ title: listings.title }).from(listings).where(eq(listings.id, reviewRecord.listingId)).limit(1);
           await enqueueNotificationEvent(tx, {
             eventType: "REVIEW_MODERATED",
             idempotencyKey: `review_moderated:${input.reviewId}:${input.status}:${Date.now()}`,
@@ -1907,8 +2007,10 @@ export const appRouter = router({
             payload: {
               reviewId: input.reviewId,
               listingId: reviewRecord.listingId,
+              listingTitle: listingRecord?.title ?? null,
               status: input.status,
               reason: input.reason || null,
+              resubmissionsLeft: Math.max(0, MAX_REVIEW_RESUBMISSIONS - reviewRecord.resubmissionCount),
               actionUrl: `/account?tab=reviews`,
             },
           });
@@ -1916,6 +2018,52 @@ export const appRouter = router({
 
         return { success: true, status: input.status };
         });
+      }),
+
+    reviewProofUrl: protectedProcedure
+      .input(z.object({ reviewId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+        const db = await getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const [review] = await db.select({ path: reviews.proofStoragePath }).from(reviews).where(eq(reviews.id, input.reviewId)).limit(1);
+        if (!review?.path) throw new TRPCError({ code: "NOT_FOUND", message: "No proof was attached to this review." });
+        await db.insert(moderationRecords).values({
+          entityType: "review", entityId: String(input.reviewId), actorId: ctx.user.id, action: "review_proof_accessed",
+        });
+        return { url: await reviewProofDownloadUrl(input.reviewId, ctx.user.id) };
+      }),
+
+    resolveReview: protectedProcedure
+      .input(z.object({ reviewId: z.number().int().positive(), body: z.string().trim().min(5).max(2000) }))
+      .mutation(async ({ ctx, input }) => {
+        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+        const db = await getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const result = await postReviewReply(db, { ...input, userId: ctx.user.id, actor: "admin" });
+        await db.insert(moderationRecords).values({
+          entityType: "review", entityId: String(input.reviewId), actorId: ctx.user.id, action: "review_resolution_posted",
+        });
+        return result;
+      }),
+
+    setReviewReplyHidden: protectedProcedure
+      .input(z.object({ replyId: z.number().int().positive(), hidden: z.boolean(), reason: z.string().trim().min(5).max(500) }))
+      .mutation(async ({ ctx, input }) => {
+        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+        const db = await getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const [reply] = await db.select({ id: reviewReplies.id, reviewId: reviewReplies.reviewId }).from(reviewReplies)
+          .where(eq(reviewReplies.id, input.replyId)).limit(1);
+        if (!reply) throw new TRPCError({ code: "NOT_FOUND", message: "Reply not found." });
+        await db.update(reviewReplies).set(input.hidden
+          ? { hiddenAt: new Date(), hiddenReason: input.reason }
+          : { hiddenAt: null, hiddenReason: null }).where(eq(reviewReplies.id, input.replyId));
+        await db.insert(moderationRecords).values({
+          entityType: "review", entityId: `${reply.reviewId}:reply:${input.replyId}`, actorId: ctx.user.id,
+          action: input.hidden ? "review_reply_hidden" : "review_reply_restored", reason: input.reason,
+        });
+        return { success: true };
       }),
 
     disputes: protectedProcedure.query(async ({ ctx }) => {

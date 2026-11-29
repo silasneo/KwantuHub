@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRoute, useLocation, useSearch, Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { useShipTo } from "@/lib/shipTo";
@@ -13,12 +13,17 @@ import { SEOHead } from "@/components/SEOHead";
 import { CollectionPager } from "@/components/CollectionPager";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { parseListingPrice } from "@shared/listingPrice";
+import { ReviewThread } from "@/components/ReviewThread";
+import { WriteReviewDialog } from "@/components/WriteReviewDialog";
+import { toast } from "sonner";
 
 export default function ListingDetail() {
   const [, navigate] = useLocation();
   const [, params] = useRoute("/listings/:slug");
   const slug = params?.slug || "";
-  const preview = new URLSearchParams(useSearch()).get("preview") === "1";
+  const searchParams = new URLSearchParams(useSearch());
+  const preview = searchParams.get("preview") === "1";
+  const wantsReview = searchParams.get("review") === "1";
 
   const { user, isAuthenticated } = useAuth();
   const [inquirySubject, setInquirySubject] = useState("");
@@ -26,13 +31,10 @@ export default function ListingDetail() {
   const [showInquiryModal, setShowInquiryModal] = useState(false);
   const inquiryTriggerRef = useRef<HTMLButtonElement>(null);
   const [submittedInquiry, setSubmittedInquiry] = useState(false);
-  const [reviewRating, setReviewRating] = useState(5);
-  const [reviewComment, setReviewComment] = useState("");
   const [reviewPage, setReviewPage] = useState(1);
+  const [showReviewModal, setShowReviewModal] = useState(false);
   const [inquiryTurnstileToken, setInquiryTurnstileToken] = useState<string>();
-  const [reviewTurnstileToken, setReviewTurnstileToken] = useState<string>();
   const [inquiryChallengeKey, setInquiryChallengeKey] = useState(0);
-  const [reviewChallengeKey, setReviewChallengeKey] = useState(0);
   useEffect(() => {
     const saved = sessionStorage.getItem(`inquiry:${slug}`);
     if (!saved) return;
@@ -81,19 +83,37 @@ export default function ListingDetail() {
     onSettled: () => { setInquiryTurnstileToken(undefined); setInquiryChallengeKey(key => key + 1); },
   });
 
+  const { data: savedState } = trpc.buyer.isSaved.useQuery(
+    { listingId: item?.id || 0 },
+    { enabled: isAuthenticated && !!item?.id },
+  );
+  const { data: reviewEligibility } = trpc.buyer.reviewEligibility.useQuery(
+    { listingId: item?.id || 0 },
+    { enabled: isAuthenticated && !!item?.id && !preview },
+  );
   const toggleWishlistMutation = trpc.buyer.toggleWishlist.useMutation({
-    onSuccess: () => {
+    onSuccess: result => {
+      utils.buyer.isSaved.setData({ listingId: item?.id || 0 }, { saved: result.saved });
       utils.buyer.wishlist.invalidate();
+      utils.buyer.tabSummary.invalidate();
+      if (result.saved) {
+        toast.success("Saved to your account", {
+          description: "Find it any time under Saved Items.",
+          action: { label: "View", onClick: () => navigate("/account?tab=wishlist") },
+        });
+      } else {
+        toast("Removed from saved items");
+      }
     },
+    onError: error => toast.error(error.message || "Couldn't update saved items. Please try again."),
   });
-  const submitReviewMutation = trpc.buyer.submitReview.useMutation({
-    onSuccess: () => {
-      setReviewComment("");
-      utils.buyer.reviews.invalidate();
-      utils.marketplace.reviews.invalidate({ listingId: item?.id || 0 });
-    },
-    onSettled: () => { setReviewTurnstileToken(undefined); setReviewChallengeKey(key => key + 1); },
-  });
+  const ownReview = reviewEligibility?.review;
+  const canResubmit = ownReview?.status === "rejected" && ownReview.resubmissionsLeft > 0;
+  const canWriteReview = Boolean(reviewEligibility && !reviewEligibility.isOwnListing && reviewEligibility.emailVerified
+    && reviewEligibility.hasInquiry && (!ownReview || canResubmit));
+  useEffect(() => {
+    if (wantsReview && canWriteReview) setShowReviewModal(true);
+  }, [wantsReview, canWriteReview]);
 
   if (isLoading) {
     return (
@@ -129,6 +149,40 @@ export default function ListingDetail() {
   }
 
   const offerPrice = parseListingPrice(item.priceIndication);
+  const reviewReturn = encodeURIComponent(`/listings/${slug}?review=1`);
+  const ctaLink = "text-xs font-bold uppercase tracking-wider text-[#d71466] hover:underline";
+  const ctaNote = "text-sm font-serif text-[#68635c]";
+  let reviewCta: ReactNode = null;
+  if (!preview) {
+    if (!isAuthenticated) {
+      reviewCta = <Link href={`/login?next=${reviewReturn}`} className={ctaLink}>Sign in to write a review →</Link>;
+    } else if (reviewEligibility && !reviewEligibility.isOwnListing) {
+      if (ownReview?.status === "pending") {
+        reviewCta = <p className={ctaNote}><span className="inline-block w-2 h-2 rounded-full bg-[#f2b134] mr-2 align-middle" />Your review is awaiting moderation.</p>;
+      } else if (ownReview?.status === "approved") {
+        reviewCta = <p className={ctaNote}>You've reviewed this listing. <Link href="/account?tab=reviews" className={ctaLink}>Manage in My Reviews</Link></p>;
+      } else if (ownReview?.status === "rejected") {
+        reviewCta = canResubmit ? (
+          <p className={ctaNote}>
+            Your review was dismissed.{" "}
+            <button type="button" onClick={() => setShowReviewModal(true)} className={ctaLink}>Edit & resubmit</button>
+          </p>
+        ) : <p className={ctaNote}>Your review was dismissed and can't be resubmitted.</p>;
+      } else if (!reviewEligibility.emailVerified) {
+        reviewCta = <Link href={`/verify-account?next=${reviewReturn}`} className={ctaLink}>Verify your email to write a review →</Link>;
+      } else if (!reviewEligibility.hasInquiry) {
+        reviewCta = <p className={ctaNote}>Reviews open once you've contacted this vendor.</p>;
+      } else {
+        reviewCta = (
+          <button type="button" onClick={() => setShowReviewModal(true)}
+            className="text-xs font-bold uppercase tracking-wider text-[#d71466] border border-[#d71466] rounded px-4 py-2 hover:bg-[#d71466] hover:text-white transition">
+            ✎ Write a review
+          </button>
+        );
+      }
+    }
+  }
+  if (reviewCta) reviewCta = <div className="mb-5 flex justify-end">{reviewCta}</div>;
   return (
     <div className="min-h-screen bg-[#f0e8dc] flex flex-col">
       <SEOHead
@@ -205,9 +259,11 @@ export default function ListingDetail() {
                       user?.emailVerifiedAt ? toggleWishlistMutation.mutate({ listingId: item.id }) :
                         navigate(`/verify-account?next=${encodeURIComponent(`/listings/${slug}`)}`)
                     }
-                    className="text-xs font-serif font-bold uppercase tracking-wider text-[#68635c] hover:text-[#d71466] border border-[#d9d0c4] px-3 py-1.5 rounded transition cursor-pointer"
+                    disabled={toggleWishlistMutation.isPending}
+                    aria-pressed={Boolean(savedState?.saved)}
+                    className={`text-xs font-serif font-bold uppercase tracking-wider border px-3 py-1.5 rounded transition cursor-pointer disabled:opacity-60 ${savedState?.saved ? "text-[#d71466] border-[#d71466] bg-[#fdf2f7]" : "text-[#68635c] hover:text-[#d71466] border-[#d9d0c4]"}`}
                   >
-                    Save to Account
+                    {savedState?.saved ? "♥ Saved" : "♡ Save to Account"}
                   </button>
                 )}
               </div>
@@ -284,54 +340,33 @@ export default function ListingDetail() {
             </div>
             <div className="text-right">
               <strong className="text-2xl text-[#d71466]">{reviewSummary?.averageRating ? reviewSummary.averageRating.toFixed(1) : "—"}</strong>
-              <p className="text-xs text-[#68635c]">{reviewSummary?.reviewCount || 0} approved reviews</p>
+              <p className="text-xs text-[#68635c]">{reviewSummary?.reviewCount || 0} approved {reviewSummary?.reviewCount === 1 ? "review" : "reviews"}</p>
             </div>
           </div>
+          {reviewCta}
           <CollectionPager pagination={reviewSummary?.pagination} onPage={setReviewPage} label="Listing reviews" />
           {reviewsError ? <p role="alert">{reviewsError.message} <button type="button" onClick={() => refetchReviews()}>Retry</button></p> : loadingReviews ? (
             <p className="font-serif text-[#68635c]">Loading reviews…</p>
           ) : (reviewSummary?.reviews.length || 0) === 0 ? (
-            <p className="bg-white border border-[#d9d0c4] rounded p-6 font-serif text-[#68635c]">Be the first buyer to share feedback on this offering.</p>
+            <p className="bg-white border border-[#d9d0c4] rounded p-6 font-serif text-[#68635c]">No reviews yet. Buyers who've contacted this vendor can share their experience.</p>
           ) : (
             <div className="space-y-4">
-              {reviewSummary?.reviews.map(({ review, buyer }) => (
-                <article key={review.id} className="bg-white border border-[#d9d0c4] rounded p-5">
-                  <div className="flex justify-between gap-4">
-                    <div>
-                      <p className="font-serif font-bold text-[#0a0a0a]">{buyer.name || "Community buyer"}</p>
-                      <p className="text-[10px] uppercase tracking-wider text-[#888]">{new Date(review.createdAt).toLocaleDateString()}</p>
-                    </div>
-                    <span className="text-[#d71466]">{"★".repeat(review.rating)}</span>
-                  </div>
-                  <p className="font-serif text-[#333] mt-3">{review.comment || "No written feedback."}</p>
+              {reviewSummary?.reviews.map(({ review, buyer, replies }) => (
+                <article key={review.id} className="bg-white border border-[#d9d0c4] rounded p-5 sm:p-6">
+                  <ReviewThread review={review} authorName={buyer.name || "Community buyer"} replies={replies} />
                 </article>
               ))}
             </div>
           )}
-          {isAuthenticated && (
-            <form
-              className="bg-white border border-[#d9d0c4] rounded p-6 mt-6"
-              onSubmit={event => {
-                event.preventDefault();
-                submitReviewMutation.mutate({ listingId: item.id, rating: reviewRating, comment: reviewComment || undefined, turnstileToken: reviewTurnstileToken });
-              }}
-            >
-              <h3 className="font-serif text-2xl font-bold text-[#0a0a0a] mb-4">Share your experience</h3>
-              <div className="flex flex-wrap items-center gap-4 mb-4">
-                <label className="text-xs font-bold uppercase tracking-wider text-[#68635c]">Rating</label>
-                <select value={reviewRating} onChange={event => setReviewRating(Number(event.target.value))} className="border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0] text-sm">
-                  {[5, 4, 3, 2, 1].map(value => <option key={value} value={value}>{value} / 5</option>)}
-                </select>
-              </div>
-              <textarea value={reviewComment} onChange={event => setReviewComment(event.target.value)} rows={4} maxLength={2000} placeholder="What should other buyers know?" className="w-full border border-[#d9d0c4] rounded px-3 py-2 bg-[#faf6f0] font-serif text-sm" />
-              <p className="text-sm">Reviews require a verified email and a prior inquiry to this vendor. No phone verification or purchase is required.</p>
-              <TurnstileField key={reviewChallengeKey} action="submit_review" onToken={setReviewTurnstileToken} />
-              <button type="submit" disabled={submitReviewMutation.isPending || (turnstileConfigured && !reviewTurnstileToken)} className="mt-4 text-xs font-bold uppercase tracking-wider text-white brand-gradient px-5 py-3 rounded disabled:opacity-50">
-                {submitReviewMutation.isPending ? "Submitting…" : "Submit review"}
-              </button>
-              {submitReviewMutation.error && <p className="form-error mt-3">{submitReviewMutation.error.message}</p>}
-              {submitReviewMutation.isSuccess && <p className="text-sm text-[#065f46] mt-3">Review submitted for moderation.</p>}
-            </form>
+          {reviewEligibility && (
+            <WriteReviewDialog
+              open={showReviewModal}
+              onOpenChange={setShowReviewModal}
+              listingId={item.id}
+              listingTitle={item.title}
+              vendorName={item.vendor.businessName}
+              existing={canResubmit ? ownReview : null}
+            />
           )}
         </section>
 

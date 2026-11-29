@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useSearch, useLocation } from "wouter";
+import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { mediaUrl } from "@/lib/storage";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -83,9 +84,12 @@ export default function MarketplacePage() {
   }, { enabled: !filterError && shipToReady });
 
   const toggleWishlist = trpc.buyer.toggleWishlist.useMutation({
-    onSuccess: () => {
+    onSuccess: result => {
       utils.buyer.wishlist.invalidate();
+      utils.buyer.isSaved.invalidate();
+      toast.success(result.saved ? "Saved to your account" : "Removed from saved items");
     },
+    onError: error => toast.error(error.message || "Couldn't update saved items"),
   });
 
   const clearFilters = () => navigate("/marketplace");
@@ -277,8 +281,8 @@ export default function MarketplacePage() {
 
           {/* Right Listings Column */}
           <div>
-            {(filterError || error || categoryError || toggleWishlist.error) && <div role="alert" className="mb-5 border border-red-300 p-4 text-red-800">
-              <p>{filterError || error?.message || categoryError?.message || toggleWishlist.error?.message}</p>
+            {(filterError || error || categoryError) && <div role="alert" className="mb-5 border border-red-300 p-4 text-red-800">
+              <p>{filterError || error?.message || categoryError?.message}</p>
               <button className="underline mr-4" onClick={clearFilters}>Clear filters</button>
               {!filterError && <button className="underline" onClick={() => refetch()}>Retry search</button>}
             </div>}

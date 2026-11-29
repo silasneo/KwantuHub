@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/PromptDialog";
 import { ArrowLeft, Check, Eye, EyeOff, FileEdit, Globe, Globe2, Loader2, MapPin, Package, Sparkles, Truck, Wrench } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -69,6 +70,7 @@ export default function VendorListingEditor() {
   const [, navigate] = useLocation();
   const { isAuthenticated, loading: authLoading } = useAuth();
   const utils = trpc.useUtils();
+  const confirmAction = useConfirm();
 
   const { data: profile, isLoading: loadingProfile } = trpc.vendor.getProfile.useQuery(undefined, { enabled: isAuthenticated });
   const { data: categories } = trpc.categories.list.useQuery();
@@ -181,10 +183,10 @@ export default function VendorListingEditor() {
   const destinationSummary = shippingScope === "worldwide" ? "Worldwide" : shippingScope === "selected" ? shipsTo.map(code => countryNames[code] ?? code).join(", ") : homeName ?? "Your country";
   const category = categories?.find(item => String(item.id) === categoryId);
 
-  const submit = () => {
+  const submit = async () => {
     setSubmitted(true);
     if (firstError || blocked || imageBusy) return;
-    if (status === "archived" && existing?.status !== "archived" && !window.confirm("Archive this listing? It will leave public discovery. Existing inquiries and reviews are preserved.")) return;
+    if (status === "archived" && existing?.status !== "archived" && !(await confirmAction({ title: "Archive this listing?", description: "It will leave public discovery. Existing inquiries and reviews are preserved.", confirmLabel: "Archive", tone: "danger" }))) return;
     save.mutate({
       id: listingId,
       title: title.trim(),

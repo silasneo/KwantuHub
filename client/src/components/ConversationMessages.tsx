@@ -5,10 +5,13 @@ export function ConversationMessages({
   inquiryId,
   viewerId,
   otherName,
+  onOpen,
 }: {
   inquiryId: number;
   viewerId: number;
   otherName: string;
+  /** Called each time the conversation is expanded, e.g. to mark it read. */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -23,7 +26,10 @@ export function ConversationMessages({
         className="border rounded px-3 py-2 text-sm"
         aria-expanded={open}
         aria-controls={`messages-${inquiryId}`}
-        onClick={() => setOpen(value => !value)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(value => !value);
+        }}
       >
         {open ? "Hide messages" : "Read conversation"}
       </button>

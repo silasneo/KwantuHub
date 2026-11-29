@@ -19,6 +19,7 @@ import {
   publicVendorColumns,
 } from "./responseProjections";
 import { getConversationState } from "./inquiryWorkflow";
+import { MAX_REVIEW_RESUBMISSIONS, publicReplies, reviewRepliesFor } from "./reviewThread";
 
 async function database() {
   const db = await getDb();
@@ -88,7 +89,7 @@ export async function portalReviews(
     .select({ total: sql<number>`count(*)` })
     .from(reviews)
     .where(scope);
-  const items = await db
+  const rows = await db
     .select({
       review: reviews,
       listing: listings,
@@ -103,6 +104,12 @@ export async function portalReviews(
     .orderBy(desc(reviews.createdAt), desc(reviews.id))
     .limit(input.pageSize)
     .offset((input.page - 1) * input.pageSize);
+  const replies = await reviewRepliesFor(db, rows.map(row => row.review.id));
+  const items = rows.map(({ review: { proofStoragePath, proofMimeType, ...review }, ...row }) => ({
+    ...row,
+    review: { ...review, hasProof: Boolean(proofStoragePath), resubmissionsLeft: Math.max(0, MAX_REVIEW_RESUBMISSIONS - review.resubmissionCount) },
+    replies: publicReplies(replies.get(review.id)),
+  }));
   return { items, pagination: pagination(Number(count.total), input) };
 }
 

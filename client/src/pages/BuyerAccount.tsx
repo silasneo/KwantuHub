@@ -13,6 +13,9 @@ import { PortalRequestStatus } from "@/components/PortalRequestStatus";
 import { CollectionPager } from "@/components/CollectionPager";
 import { ConversationMessages } from "@/components/ConversationMessages";
 import { PortalTabs } from "@/components/PortalTabs";
+import { ReportConversationDialog } from "@/components/ReportConversationDialog";
+import { ReviewReplyComposer, ReviewStatusBadge, ReviewThread } from "@/components/ReviewThread";
+import { toast } from "sonner";
 
 function formatRelativeTime(value: Date | string | null) {
   if (!value) return "No messages yet";
@@ -61,7 +64,12 @@ export default function BuyerAccount() {
 
   const utils = trpc.useUtils();
   const toggleWishlist = trpc.buyer.toggleWishlist.useMutation({
-    onSuccess: () => { utils.buyer.wishlist.invalidate(); utils.buyer.tabSummary.invalidate(); },
+    onSuccess: result => {
+      toast.success(result.saved ? "Saved to your account" : "Removed from saved items");
+      utils.buyer.wishlist.invalidate();
+      utils.buyer.tabSummary.invalidate();
+    },
+    onError: error => toast.error(error.message || "Couldn't update saved items"),
   });
   const removeView = trpc.buyer.removeViewHistory.useMutation({
     onSuccess: () => { utils.buyer.viewHistory.invalidate(); utils.buyer.tabSummary.invalidate(); },
@@ -91,7 +99,18 @@ export default function BuyerAccount() {
   const unarchiveInquiry = trpc.buyer.unarchiveInquiry.useMutation({
     onSuccess: () => utils.buyer.inquiries.invalidate(),
   });
-  const reportConversation = trpc.buyer.reportConversation.useMutation();
+  const [reportingInquiry, setReportingInquiry] = useState<{ id: number; name: string } | null>(null);
+  const reportConversation = trpc.buyer.reportConversation.useMutation({
+    onSuccess: () => {
+      setReportingInquiry(null);
+      toast.success("Report sent", { description: "Our moderators will review this conversation privately." });
+    },
+    onError: error => toast.error(error.message || "Couldn't send report"),
+  });
+  const replyToReview = trpc.buyer.replyToReview.useMutation({
+    onSuccess: () => { toast.success("Counter-response posted"); utils.buyer.reviews.invalidate(); },
+    onError: error => toast.error(error.message || "Couldn't post reply"),
+  });
   const updateProfile = trpc.auth.updateProfile.useMutation();
   const changePassword = trpc.auth.changePassword.useMutation({
     onSuccess: () => {
@@ -252,17 +271,20 @@ export default function BuyerAccount() {
                       ` · First vendor response ${Math.max(1, Math.round(inq.responseTimeSeconds / 60))}m`}
                   </p>
 
-                  <ConversationMessages inquiryId={inq.id} viewerId={user!.id} otherName={inq.vendor.businessName} />
-                  {inq.unreadCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => markInquiryRead.mutate({ inquiryId: inq.id })}
-                      disabled={markInquiryRead.isPending}
-                      className="mt-3 text-xs font-bold uppercase tracking-wider text-[#d71466] hover:underline"
-                    >
-                      Mark messages read
-                    </button>
-                  )}
+                  <ConversationMessages
+                    inquiryId={inq.id}
+                    viewerId={user!.id}
+                    otherName={inq.vendor.businessName}
+                    onOpen={() => { if (inq.unreadCount > 0) markInquiryRead.mutate({ inquiryId: inq.id }); }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => markInquiryRead.mutate({ inquiryId: inq.id })}
+                    disabled={inq.unreadCount === 0 || markInquiryRead.isPending}
+                    className="mt-3 text-xs font-bold uppercase tracking-wider text-[#d71466] hover:underline disabled:text-[#b8b0a5] disabled:no-underline disabled:cursor-default"
+                  >
+                    {inq.unreadCount > 0 ? "Mark messages read" : "All messages read"}
+                  </button>
                   {inq.moderatorSuspendedAt && <p role="status" className="mt-4 p-3 border border-amber-300 bg-amber-50 text-sm">A moderator has restricted this conversation. Replies and state changes are disabled. Contact support if you need help.</p>}
                   <fieldset disabled={Boolean(inq.moderatorSuspendedAt)} className="disabled:opacity-60">
                   {inq.status === "open" && (
@@ -337,12 +359,7 @@ export default function BuyerAccount() {
                   </fieldset>
                   <button
                     type="button"
-                    onClick={() => {
-                      const reason = window.prompt("Why are you reporting this conversation?");
-                      if (reason?.trim()) {
-                        reportConversation.mutate({ inquiryId: inq.id, reason: reason.trim() });
-                      }
-                    }}
+                    onClick={() => setReportingInquiry({ id: inq.id, name: inq.vendor.businessName })}
                     disabled={reportConversation.isPending}
                     className="mt-4 block text-xs font-bold uppercase tracking-wider text-[#68635c] hover:text-[#d71466] disabled:opacity-50"
                   >
@@ -474,17 +491,47 @@ export default function BuyerAccount() {
               <div className="bg-white border border-[#d9d0c4] p-12 rounded text-center font-serif text-[#68635c]">Reviews you submit will appear here.</div>
             ) : (
               <div className="space-y-4">
-                {submittedReviews?.map(({ review, listing, vendor }) => (
+                {submittedReviews?.map(({ review, listing, vendor, replies }) => (
                   <article key={review.id} className="bg-white border border-[#d9d0c4] p-6 rounded">
-                    <div className="flex items-start justify-between gap-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3 mb-4 pb-4 border-b border-[#eee8df]">
                       <div>
                         <Link href={`/listings/${listing.slug}`} className="font-serif text-xl font-bold text-[#0a0a0a] hover:text-[#d71466]">{listing.title}</Link>
-                        <p className="text-xs text-[#68635c]">{vendor.businessName}</p>
+                        <p className="text-xs text-[#68635c]">{vendor.businessName}{review.hasProof ? " · Proof of transaction attached (admin-only)" : ""}</p>
                       </div>
-                      <span className="text-[#d71466]">{"★".repeat(review.rating)}</span>
+                      <ReviewStatusBadge status={review.status} />
                     </div>
-                    <p className="font-serif text-[#333] mt-3">{review.comment || "No written feedback."}</p>
-                    <p className="text-[10px] uppercase tracking-wider text-[#888] mt-3">{review.status}</p>
+                    {review.status === "pending" && (
+                      <p className="mb-4 text-sm font-serif text-[#8a5a00] bg-[#fffaf0] border border-[#f2dca5] rounded p-3">
+                        A moderator is reviewing your submission. It will appear on the listing once approved.
+                      </p>
+                    )}
+                    {review.status === "rejected" && (
+                      <div className="mb-4 text-sm font-serif bg-[#fff7f6] border border-[#f5c2c0] rounded p-3 space-y-1">
+                        <p className="text-[#b42318] font-bold">This review was dismissed and isn't public.</p>
+                        {review.moderationReason && <p className="text-[#4a453e]"><span className="font-bold">Moderator's reason:</span> {review.moderationReason}</p>}
+                        {review.resubmissionsLeft > 0 ? (
+                          <p className="text-[#4a453e]">
+                            You can edit and resubmit it ({review.resubmissionsLeft} {review.resubmissionsLeft === 1 ? "attempt" : "attempts"} left), or leave it as is.{" "}
+                            <Link href={`/listings/${listing.slug}?review=1`} className="text-[#d71466] font-bold hover:underline">Edit & resubmit →</Link>
+                          </p>
+                        ) : (
+                          <p className="text-[#68635c]">No resubmissions remain for this review.</p>
+                        )}
+                      </div>
+                    )}
+                    <ReviewThread
+                      review={review}
+                      authorName="You"
+                      replies={replies}
+                      footer={review.status === "approved" && (
+                        <ReviewReplyComposer
+                          actor="buyer"
+                          replies={replies}
+                          pending={replyToReview.isPending}
+                          onSubmit={(body, reset) => replyToReview.mutate({ reviewId: review.id, body }, { onSuccess: reset })}
+                        />
+                      )}
+                    />
                   </article>
                 ))}
               </div>
@@ -573,6 +620,13 @@ export default function BuyerAccount() {
         )}
       </main>
 
+      <ReportConversationDialog
+        open={Boolean(reportingInquiry)}
+        onOpenChange={open => { if (!open) setReportingInquiry(null); }}
+        counterpartName={reportingInquiry?.name ?? "this vendor"}
+        pending={reportConversation.isPending}
+        onSubmit={report => reportingInquiry && reportConversation.mutate({ inquiryId: reportingInquiry.id, ...report })}
+      />
       <SiteFooter />
     </div>
   );

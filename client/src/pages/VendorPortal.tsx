@@ -13,6 +13,9 @@ import { VendorImageUpload } from "@/components/VendorImageUpload";
 import { useDashboardTab } from "@/hooks/useDashboardTab";
 import { PortalRequestStatus } from "@/components/PortalRequestStatus";
 import { PortalTabs } from "@/components/PortalTabs";
+import { toast } from "sonner";
+import { ReportConversationDialog } from "@/components/ReportConversationDialog";
+import { ReviewReplyComposer, ReviewThread } from "@/components/ReviewThread";
 import { LocationPicker } from "@/components/LocationPicker";
 import { CollectionPager } from "@/components/CollectionPager";
 import { ConversationMessages } from "@/components/ConversationMessages";
@@ -176,7 +179,18 @@ export default function VendorPortal() {
   const updateLeadStageMutation = trpc.vendor.updateLeadStage.useMutation({
     onSuccess: () => utils.vendor.inquiries.invalidate(),
   });
-  const reportConversationMutation = trpc.vendor.reportConversation.useMutation();
+  const [reportingInquiry, setReportingInquiry] = useState<{ id: number; name: string } | null>(null);
+  const reportConversationMutation = trpc.vendor.reportConversation.useMutation({
+    onSuccess: () => {
+      setReportingInquiry(null);
+      toast.success("Report sent", { description: "Our moderators will review this conversation privately." });
+    },
+    onError: error => toast.error(error.message || "Couldn't send report"),
+  });
+  const replyToReview = trpc.vendor.replyToReview.useMutation({
+    onSuccess: () => { toast.success("Response posted"); utils.vendor.reviews.invalidate(); },
+    onError: error => toast.error(error.message || "Couldn't post response"),
+  });
 
   const saveProfileMutation = trpc.vendor.saveProfile.useMutation({
     onSuccess: () => utils.vendor.getProfile.invalidate(),
@@ -494,18 +508,21 @@ export default function VendorPortal() {
                       ` · First response ${Math.max(1, Math.round(inq.responseTimeSeconds / 60))}m`}
                   </p>
 
-                  <ConversationMessages inquiryId={inq.id} viewerId={user!.id} otherName={inq.buyer.name || "Buyer"} />
+                  <ConversationMessages
+                    inquiryId={inq.id}
+                    viewerId={user!.id}
+                    otherName={inq.buyer.name || "Buyer"}
+                    onOpen={() => { if (inq.unreadCount > 0) markInquiryRead.mutate({ inquiryId: inq.id }); }}
+                  />
 
-                  {inq.unreadCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => markInquiryRead.mutate({ inquiryId: inq.id })}
-                      disabled={markInquiryRead.isPending}
-                      className="mb-3 text-xs font-bold uppercase tracking-wider text-[#d71466] hover:underline"
-                    >
-                      Mark messages read
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => markInquiryRead.mutate({ inquiryId: inq.id })}
+                    disabled={inq.unreadCount === 0 || markInquiryRead.isPending}
+                    className="mb-3 text-xs font-bold uppercase tracking-wider text-[#d71466] hover:underline disabled:text-[#b8b0a5] disabled:no-underline disabled:cursor-default"
+                  >
+                    {inq.unreadCount > 0 ? "Mark messages read" : "All messages read"}
+                  </button>
 
                   {inq.moderatorSuspendedAt && <p role="status" className="p-3 border border-amber-300 bg-amber-50 text-sm">A moderator has restricted this conversation. Replies and state changes are disabled. Contact support for help.</p>}
                   <fieldset disabled={Boolean(inq.moderatorSuspendedAt)} className="disabled:opacity-60">
@@ -664,12 +681,7 @@ export default function VendorPortal() {
                   </fieldset>
                   <button
                     type="button"
-                    onClick={() => {
-                      const reason = window.prompt("Why are you reporting this conversation?");
-                      if (reason?.trim()) {
-                        reportConversationMutation.mutate({ inquiryId: inq.id, reason: reason.trim() });
-                      }
-                    }}
+                    onClick={() => setReportingInquiry({ id: inq.id, name: inq.buyer.name || "this buyer" })}
                     disabled={reportConversationMutation.isPending}
                     className="mt-4 block text-xs font-bold uppercase tracking-wider text-[#68635c] hover:text-[#d71466] disabled:opacity-50"
                   >
@@ -765,27 +777,27 @@ export default function VendorPortal() {
                 with your listings.
               </div>
             ) : (
-              reviews?.map(({ review, buyer, listing }) => (
+              reviews?.map(({ review, buyer, listing, replies }) => (
                 <article
                   key={review.id}
                   className="bg-white border border-[#d9d0c4] p-6 rounded"
                 >
-                  <div className="flex justify-between gap-4">
-                    <div>
-                      <h3 className="font-serif text-xl font-bold">
-                        {listing.title}
-                      </h3>
-                      <p className="text-xs text-[#68635c]">
-                        By {buyer.name || "Community buyer"}
-                      </p>
-                    </div>
-                    <strong className="text-[#d71466]">
-                      {"★".repeat(review.rating)}
-                    </strong>
-                  </div>
-                  <p className="font-serif text-[#333] mt-4">
-                    {review.comment || "No written feedback."}
-                  </p>
+                  <h3 className="font-serif text-xl font-bold mb-4 pb-3 border-b border-[#eee8df]">
+                    {listing.title}
+                  </h3>
+                  <ReviewThread
+                    review={review}
+                    authorName={buyer.name || "Community buyer"}
+                    replies={replies}
+                    footer={
+                      <ReviewReplyComposer
+                        actor="vendor"
+                        replies={replies}
+                        pending={replyToReview.isPending}
+                        onSubmit={(body, reset) => replyToReview.mutate({ reviewId: review.id, body }, { onSuccess: reset })}
+                      />
+                    }
+                  />
                 </article>
               ))
             )}
@@ -932,6 +944,13 @@ export default function VendorPortal() {
         )}
       </main>
 
+      <ReportConversationDialog
+        open={Boolean(reportingInquiry)}
+        onOpenChange={open => { if (!open) setReportingInquiry(null); }}
+        counterpartName={reportingInquiry?.name ?? "this buyer"}
+        pending={reportConversationMutation.isPending}
+        onSubmit={report => reportingInquiry && reportConversationMutation.mutate({ inquiryId: reportingInquiry.id, ...report })}
+      />
       <SiteFooter />
     </div>
   );
